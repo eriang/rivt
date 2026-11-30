@@ -4,6 +4,14 @@
 
 namespace rivt {
 
+#ifdef __APPLE__
+// Child side of Pty::spawn on macOS. rivt re-runs itself with
+// `--pty-exec <shell> <argv0>`; main() hands that to this, which makes the
+// pty (already fd 0, in a fresh session) the controlling terminal and execs
+// the shell. Never returns.
+[[noreturn]] void pty_exec_trampoline(const char *shell, const char *argv0);
+#endif
+
 class Pty {
 public:
     Pty();
