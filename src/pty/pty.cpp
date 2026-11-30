@@ -7,6 +7,10 @@
 #include <util.h>
 #include <spawn.h>
 #include <crt_externs.h>
+#include <mach-o/dyld.h>
+#include <climits>
+#include <cstdio>
+#include <sys/ttycom.h>
 #include <string>
 #include <vector>
 #else
@@ -19,6 +23,21 @@
 #include <pwd.h>
 
 namespace rivt {
+
+#ifdef __APPLE__
+void pty_exec_trampoline(const char *shell, const char *argv0) {
+    // posix_spawn cannot run ioctls, and macOS does not make a tty the
+    // controlling terminal just because a session leader opened it. Without
+    // one the shell has no foreground process group: ^C, ^Z and job control
+    // do nothing. Acquire it explicitly, then become the shell.
+    ioctl(0, TIOCSCTTY, 0);
+    char *av[] = { const_cast<char *>(argv0), nullptr };
+    execvp(shell, av);
+    // stderr is the pty: the user sees why the window died.
+    fprintf(stderr, "rivt: cannot exec shell '%s': %s\n", shell, strerror(errno));
+    _exit(127);
+}
+#endif
 
 Pty::Pty() = default;
 
@@ -124,9 +143,23 @@ bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string 
                                     POSIX_SPAWN_SETSIGMASK |
                                     POSIX_SPAWN_CLOEXEC_DEFAULT);
 
-    char *argv[] = { const_cast<char *>(login_shell.c_str()), nullptr };
+    // Spawn ourselves as a trampoline (see pty_exec_trampoline) rather than
+    // the shell: it needs to run TIOCSCTTY before exec.
+    char self[PATH_MAX];
+    uint32_t self_len = sizeof self;
+    if (_NSGetExecutablePath(self, &self_len) != 0) {
+        ::close(m_master_fd);
+        m_master_fd = -1;
+        posix_spawn_file_actions_destroy(&fa);
+        posix_spawnattr_destroy(&attr);
+        ::close(slave_fd);
+        return false;
+    }
+    char *argv[] = { self, const_cast<char *>("--pty-exec"),
+                     const_cast<char *>(sh.c_str()),
+                     const_cast<char *>(login_shell.c_str()), nullptr };
     pid_t pid;
-    int rc = posix_spawnp(&pid, sh.c_str(), &fa, &attr, argv, envp.data());
+    int rc = posix_spawn(&pid, self, &fa, &attr, argv, envp.data());
     posix_spawn_file_actions_destroy(&fa);
     posix_spawnattr_destroy(&attr);
     ::close(slave_fd);

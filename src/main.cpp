@@ -7,6 +7,7 @@
 #include "core/event_loop.h"
 #include "core/config.h"
 #include "core/debug.h"
+#include "pty/pty.h"
 
 #include <climits>
 #include <clocale>
@@ -62,6 +63,12 @@ static void use_home_if_no_cwd() {
 }
 
 int main(int argc, char *argv[]) {
+#ifdef __APPLE__
+    // Spawned by Pty::spawn as the shell's launcher: take over the tty and
+    // exec the shell. Must come before anything else touches process state.
+    if (argc == 4 && !strcmp(argv[1], "--pty-exec"))
+        pty_exec_trampoline(argv[2], argv[3]);
+#endif
     setlocale(LC_ALL, "");
 
     // Membership verbs (foreground, no window). `rivt join` is the
