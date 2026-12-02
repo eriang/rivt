@@ -396,16 +396,20 @@ static void close_window_and_refocus(RivtWindow *win) {
 // RivtView — the NSView that hosts the GL surface and receives input.
 // =================================================================
 
-@interface RivtView : NSView <NSWindowDelegate> {
+@interface RivtView : NSView <NSWindowDelegate, NSTextInputClient> {
     rivt::CocoaBackend *_backend;
     NSTrackingArea *_tracking_area;
     rivt::MouseButton _drag_button;
     bool _dragging;
     CGFloat _scrollAccum;  // precise-scroll points not yet worth a line
+    // Dead-key / input-method composition (NSTextInputClient).
+    NSString *_inserted;   // text committed during the current keyDown
+    bool _has_marked;      // a dead key / IME composition is in progress
 }
 - (instancetype)initWithBackend:(rivt::CocoaBackend *)backend;
 - (void)clearBackend;
 - (void)dispatchKey:(NSEvent *)event pressed:(BOOL)pressed;
+- (void)dispatchKey:(NSEvent *)event pressed:(BOOL)pressed text:(NSString *)text;
 - (void)dispatchMouse:(NSEvent *)event button:(rivt::MouseButton)button
               pressed:(BOOL)pressed motion:(BOOL)motion;
 // Standard responder-chain actions wired to the Edit menu (Cmd-C / Cmd-V).
@@ -559,7 +563,59 @@ static void close_window_and_refocus(RivtWindow *win) {
 
 // ---------------- Keyboard ----------------
 
-- (void)keyDown:(NSEvent *)event   { [self dispatchKey:event pressed:YES]; }
+- (void)keyDown:(NSEvent *)event {
+    // Text-producing keys go through the input context so dead keys
+    // compose (Swedish: Option+diaeresis then Space gives ~, diaeresis
+    // then a gives ä). Shortcuts and non-text keys bypass it.
+    NSEventModifierFlags f = [event modifierFlags];
+    bool bypass = (f & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) != 0;
+    NSString *chars = [event characters];
+    if (chars.length > 0) {
+        unichar c = [chars characterAtIndex:0];
+        if (c < 0x20 || c == 0x7f || (c >= 0xF700 && c <= 0xF8FF)) bypass = true;
+    }
+    if (bypass && !_has_marked) { [self dispatchKey:event pressed:YES]; return; }
+    _inserted = nil;
+    bool was_marked = _has_marked;
+    BOOL handled = [[self inputContext] handleEvent:event];
+    if (_inserted) {
+        [self dispatchKey:event pressed:YES text:_inserted];
+        _inserted = nil;
+    } else if (_has_marked || was_marked) {
+        // dead key pressed (or composition cancelled): nothing to send
+    } else if (!handled) {
+        [self dispatchKey:event pressed:YES];
+    }
+}
+
+// ---- NSTextInputClient ----
+- (void)insertText:(id)string replacementRange:(NSRange)r {
+    (void)r;
+    NSString *t = [string isKindOfClass:[NSAttributedString class]]
+                      ? [(NSAttributedString *)string string] : string;
+    _has_marked = false;
+    _inserted = [t copy];
+}
+- (void)setMarkedText:(id)string selectedRange:(NSRange)sr replacementRange:(NSRange)rr {
+    (void)sr; (void)rr;
+    NSUInteger n = [string isKindOfClass:[NSAttributedString class]]
+                       ? [(NSAttributedString *)string length] : [(NSString *)string length];
+    _has_marked = n > 0;
+}
+- (void)unmarkText { _has_marked = false; }
+- (BOOL)hasMarkedText { return _has_marked; }
+- (NSRange)markedRange { return _has_marked ? NSMakeRange(0, 1) : NSMakeRange(NSNotFound, 0); }
+- (NSRange)selectedRange { return NSMakeRange(NSNotFound, 0); }
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText { return @[]; }
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)r actualRange:(NSRangePointer)a {
+    (void)r; (void)a; return nil;
+}
+- (NSUInteger)characterIndexForPoint:(NSPoint)p { (void)p; return NSNotFound; }
+- (NSRect)firstRectForCharacterRange:(NSRange)r actualRange:(NSRangePointer)a {
+    (void)r; (void)a;
+    return [[self window] convertRectToScreen:[self convertRect:NSMakeRect(0, 0, 1, 1) toView:nil]];
+}
+- (void)doCommandBySelector:(SEL)sel { (void)sel; }
 - (void)keyUp:(NSEvent *)event     { [self dispatchKey:event pressed:NO];  }
 
 - (void)flagsChanged:(NSEvent *)event {
@@ -589,12 +645,16 @@ static void close_window_and_refocus(RivtWindow *win) {
 }
 
 - (void)dispatchKey:(NSEvent *)event pressed:(BOOL)pressed {
+    [self dispatchKey:event pressed:pressed text:nil];
+}
+
+- (void)dispatchKey:(NSEvent *)event pressed:(BOOL)pressed text:(NSString *)text {
     if (!_backend || !_backend->on_key) return;
     NSString *charsNoMods = [event charactersIgnoringModifiers];
     rivt::KeyEvent ke{};
     ke.keysym = translate_keycode([event keyCode], charsNoMods);
     ke.mods = translate_mods([event modifierFlags]);
-    NSString *chars = [event characters];
+    NSString *chars = text ? text : [event characters];
     if (chars.length > 0) {
         ke.text = std::string([chars UTF8String]);
     }
