@@ -36,6 +36,7 @@
 
 #include <ctime>
 #include <errno.h>
+#include <pwd.h>
 #include <signal.h>
 #include <termios.h>
 #include <sys/signalfd.h>
@@ -1082,7 +1083,7 @@ private:
     uint16_t add_window(Session &s, const std::string &cwd) {
         uint16_t pid = alloc_pane_id();
         auto pane = std::make_unique<Pane>(s.cols, s.rows, m_config);
-        if (!pane->spawn_shell(m_loop, cwd, s.agent_path, s.display())) return 0;
+        if (!pane->spawn_shell(m_loop, shell_dir(cwd), s.agent_path, s.display())) return 0;
 
         SrvWindow win;
         win.id = m_next_wid++;
@@ -1229,6 +1230,18 @@ private:
         return slash == std::string::npos ? "" : uri.substr(slash);
     }
 
+    // Where a new shell starts: `dir` if it is a directory here, else the
+    // user's home. Clients send no directory for new sessions and windows,
+    // and a shell would otherwise inherit rivtd's own cwd, which is `/`
+    // under a system unit.
+    static std::string shell_dir(const std::string &dir) {
+        struct stat st {};
+        if (!dir.empty() && stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return dir;
+        if (const char *h = getenv("HOME"); h && *h) return h;
+        if (struct passwd *pw = getpwuid(getuid()); pw && pw->pw_dir) return pw->pw_dir;
+        return dir;
+    }
+
     void split_pane(Session &s, uint32_t wid, Pane *target, SplitDir dir) {
         auto wit = std::find_if(s.windows.begin(), s.windows.end(),
                                 [wid](const SrvWindow &w) { return w.id == wid; });
@@ -1236,7 +1249,8 @@ private:
         uint16_t pid = alloc_pane_id();
         auto pane = std::make_unique<Pane>(target->screen().cols(),
                                            target->screen().rows(), m_config);
-        if (!pane->spawn_shell(m_loop, osc7_path(target->cwd), s.agent_path, s.display()))
+        if (!pane->spawn_shell(m_loop, shell_dir(osc7_path(target->cwd)), s.agent_path,
+                                s.display()))
             return;
         if (!wit->layout.split(target, pane.get(), dir)) {
             pane->detach(m_loop);
