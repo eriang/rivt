@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <spawn.h>
 #include <utility>
+#include "core/launchers.h"
 
 extern "C" { extern char **environ; }
 
@@ -551,6 +552,10 @@ void Window::picker_rebuild() {
                 m_pick_entries.push_back({l, PickKind::Session, d.name, se.id, se.name});
             }
             m_pick_entries.push_back({"+ new session", PickKind::NewSession, d.name});
+            // Read on every rebuild: editing a launcher file shows up at once.
+            for (const auto &l : load_launchers(launchers_dir()))
+                m_pick_entries.push_back({"+ " + l.name, PickKind::Launch, d.name, 0, l.name,
+                                          l.command});
             break;
         }
     }
@@ -563,7 +568,8 @@ void Window::picker_paint() {
     if (m_pick_naming) {
         // Name prompt for "+ new session": a reverse-video blank is the cursor.
         std::string o = "\033[2J\033[H\r\n";
-        o += "  \033[1mrivt\033[0m  \033[2m\u2014 new session on " + m_pick_name_dev + "\033[0m\r\n\r\n";
+        o += "  \033[1mrivt\033[0m  \033[2m\u2014 " + m_pick_name_what + " on " +
+             m_pick_name_dev + "\033[0m\r\n\r\n";
         o += "  name: " + m_pick_name + "\033[7m \033[0m\r\n\r\n";
         o += "  \033[2menter create (empty = session-N) \u00b7 esc back\033[0m";
         m_picker_pane->feed_data(o.data(), o.size());
@@ -578,7 +584,7 @@ void Window::picker_paint() {
         const std::string &label = e.label;
         bool local = e.kind == PickKind::Local;
         bool child = e.kind == PickKind::Session || e.kind == PickKind::NewSession ||
-                     e.kind == PickKind::Info;
+                     e.kind == PickKind::Launch || e.kind == PickKind::Info;
         if (child) {
             // Indented under the device; Info rows are dim and never selected.
             std::string text = "      " + label;
@@ -619,10 +625,10 @@ void Window::picker_key(const KeyEvent &key) {
         if (key.keysym == XKB_KEY_Escape) { m_pick_naming = false; picker_paint(); return; }
         if (key.keysym == XKB_KEY_Return) {
             // Empty name: the daemon calls the session session-<id>.
-            std::string dev = m_pick_name_dev, name = m_pick_name;
+            std::string dev = m_pick_name_dev, name = m_pick_name, cmd = m_pick_command;
             m_pick_naming = false;
             picker_stop();
-            if (on_pick_remote) on_pick_remote(dev, name, true, 0);
+            if (on_pick_remote) on_pick_remote(dev, name, true, 0, cmd);
             mark_closing("picker: handing off to remote window");
             return;
         }
@@ -799,10 +805,12 @@ void Window::picker_select() {
     if (m_pick_sel < 0 || m_pick_sel >= (int)m_pick_entries.size()) return;
     PickEntry e = m_pick_entries[m_pick_sel];
     if (e.kind == PickKind::Info) return;
-    if (e.kind == PickKind::NewSession) {
+    if (e.kind == PickKind::NewSession || e.kind == PickKind::Launch) {
         m_pick_naming = true;
         m_pick_name.clear();
         m_pick_name_dev = e.name;
+        m_pick_name_what = e.kind == PickKind::Launch ? e.session_name : "new session";
+        m_pick_command = e.command;
         picker_paint();
         return;
     }
@@ -821,10 +829,10 @@ void Window::picker_select() {
         if (on_pick_remote) {
             switch (e.kind) {
             case PickKind::Session:  // that exact session (name is for the title)
-                on_pick_remote(e.name, e.session_name, false, e.session_id);
+                on_pick_remote(e.name, e.session_name, false, e.session_id, "");
                 break;
             default:  // device row: newest session
-                on_pick_remote(e.name, "", false, 0);
+                on_pick_remote(e.name, "", false, 0, "");
             }
         }
         mark_closing("picker: handing off to remote window");

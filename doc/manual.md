@@ -203,6 +203,27 @@ shell afterwards instead, end the command with `; exec $SHELL`. Without
 `--session`, `-c` always starts a new session. Remote `-c` needs a rivtd
 that supports it; an older one gets an error rather than a plain shell.
 
+Every shell or command in a server session has `RIVT_SESSION` set to the
+session's name, so a command can name its own working directory or
+program session after it.
+
+**Launchers.** To start such commands from the device picker
+(Ctrl+Shift+N / Cmd+N), put one file per launcher in
+`~/.local/share/rivt/launchers/` on the machine running `rivt`:
+```
+# ~/.local/share/rivt/launchers/claude
+name = new claude
+command = d="$HOME/ws/$RIVT_SESSION"; if [ -d "$d" ]; then cd "$d" && claude -c; else mkdir -p "$d" && cd "$d" && claude -n "$RIVT_SESSION"; fi
+```
+This one resumes the last Claude conversation in `~/ws/<session>` when
+that directory exists, and otherwise creates it and starts a new
+conversation named after the session. A command is one line.
+Each shows as `+ new claude` under a device's `+ new session`. Picking
+it asks for a session name like `+ new session` does, then creates that
+session with the command running, as `-c` would. Files are read each
+time the list is drawn, in file-name order; files starting with `.` or
+ending in `~` are skipped, and `name` defaults to the file name.
+
 ### Client admin
 ```
 rivt pair              # mint a code to add another device
@@ -270,6 +291,8 @@ slow for browsers.
 - `~/.config/rivt/rendezvous` — rendezvous URL (one line)
 - `~/.config/rivt/serve-x11`: server: give new sessions an X11 display
 - `~/.config/rivt/forward-x11`: client: forward X11 (as `--forward-x11`)
+- `~/.local/share/rivt/launchers/`: client: picker launchers (see
+  Launchers above; `$XDG_DATA_HOME/rivt/launchers` when that is set)
 - `~/.config/rivt/authorized_certs.pem` — QUIC trust bundle, derived
   from the membership log (never hand-edited)
 - `$XDG_RUNTIME_DIR/rivt/daemon.sock` — local daemon socket (server)
@@ -281,6 +304,8 @@ slow for browsers.
 - `RIVT_QUIC_DEBUG=1` — QUIC packet/event trace to stderr
 - `RIVT_SERVE_X11`, `RIVT_FORWARD_X11`: `1`/`0` override the files
   above
+- `RIVT_SESSION`: set by rivtd in every shell of a session to the
+  session's name
 
 ### Identity
 Delete `device_key.pem` for a fresh identity (must re-pair). Delete only

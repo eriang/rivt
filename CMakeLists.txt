@@ -114,6 +114,7 @@ set(RIVT_SOURCES
     src/core/pane.cpp
     src/core/layout.cpp
     src/core/tab_manager.cpp
+    src/core/launchers.cpp
     src/core/window.cpp
     src/platform/platform.cpp
     src/render/font.cpp
@@ -329,6 +330,18 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_link_options(test_x11 PRIVATE -fsanitize=address)
 endif()
 add_test(NAME x11 COMMAND test_x11)
+
+add_executable(test_launchers
+    tests/test_launchers.cpp
+    src/core/launchers.cpp
+)
+target_include_directories(test_launchers PRIVATE src)
+target_compile_options(test_launchers PRIVATE -Wall -Wextra -Wpedantic)
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_options(test_launchers PRIVATE -Og -ggdb -fsanitize=address)
+    target_link_options(test_launchers PRIVATE -fsanitize=address)
+endif()
+add_test(NAME launchers COMMAND test_launchers)
 
 # Standalone TURN relay soak tester (manual diagnostic, not a ctest).
 add_executable(turn_soak
