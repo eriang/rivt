@@ -188,6 +188,21 @@ The session name shows in the window title. Names are not unique on the
 daemon: if two sessions share one (say, two windows created it at the
 same moment), `--session` attaches to the newest.
 
+To start a program instead of a shell, give it with `-c`. It runs
+through your login shell on that machine, so your profile's `PATH`
+applies:
+```
+rivt --connect devbox --session ctest -c 'cd ws; claude -c'
+rivt --connect devbox -c htop            # a new session running htop
+rivt -c 'tail -f /var/log/syslog'        # same, in a local window
+```
+The command runs only when the session is created: once `ctest` exists,
+the same line attaches to it and finds the program as you left it. When
+the command exits, its session ends and the window closes. To land in a
+shell afterwards instead, end the command with `; exec $SHELL`. Without
+`--session`, `-c` always starts a new session. Remote `-c` needs a rivtd
+that supports it; an older one gets an error rather than a plain shell.
+
 ### Client admin
 ```
 rivt pair              # mint a code to add another device

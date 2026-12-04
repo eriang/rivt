@@ -25,13 +25,17 @@
 namespace rivt {
 
 #ifdef __APPLE__
-void pty_exec_trampoline(const char *shell, const char *argv0) {
+void pty_exec_trampoline(const char *shell, const char *argv0, const char *command) {
     // posix_spawn cannot run ioctls, and macOS does not make a tty the
     // controlling terminal just because a session leader opened it. Without
     // one the shell has no foreground process group: ^C, ^Z and job control
     // do nothing. Acquire it explicitly, then become the shell.
     ioctl(0, TIOCSCTTY, 0);
-    char *av[] = { const_cast<char *>(argv0), nullptr };
+    char *av[] = { const_cast<char *>(argv0), nullptr, nullptr, nullptr };
+    if (command) {
+        av[1] = const_cast<char *>("-c");
+        av[2] = const_cast<char *>(command);
+    }
     execvp(shell, av);
     // stderr is the pty: the user sees why the window died.
     fprintf(stderr, "rivt: cannot exec shell '%s': %s\n", shell, strerror(errno));
@@ -46,7 +50,8 @@ Pty::~Pty() {
 }
 
 bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string &cwd,
-                const std::string &auth_sock, const std::string &display) {
+                const std::string &auth_sock, const std::string &display,
+                const std::string &command) {
     struct winsize ws {};
     ws.ws_col = cols;
     ws.ws_row = rows;
@@ -157,7 +162,9 @@ bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string 
     }
     char *argv[] = { self, const_cast<char *>("--pty-exec"),
                      const_cast<char *>(sh.c_str()),
-                     const_cast<char *>(login_shell.c_str()), nullptr };
+                     const_cast<char *>(login_shell.c_str()),
+                     command.empty() ? nullptr : const_cast<char *>(command.c_str()),
+                     nullptr };
     pid_t pid;
     int rc = posix_spawn(&pid, self, &fa, &attr, argv, envp.data());
     posix_spawn_file_actions_destroy(&fa);
@@ -209,7 +216,12 @@ bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string 
         sigemptyset(&none);
         sigprocmask(SIG_SETMASK, &none, nullptr);
 
-        execlp(sh.c_str(), login_shell.c_str(), nullptr);
+        // A login shell either way, so the profile sets up PATH for the
+        // command too: `-bash -c 'claude'` finds ~/.local/bin/claude.
+        if (command.empty())
+            execlp(sh.c_str(), login_shell.c_str(), nullptr);
+        else
+            execlp(sh.c_str(), login_shell.c_str(), "-c", command.c_str(), nullptr);
         _exit(127);
     }
 

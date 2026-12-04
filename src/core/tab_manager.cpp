@@ -81,7 +81,7 @@ void TabManager::setup_pane(Pane *pane) {
     };
 }
 
-Tab *TabManager::new_tab() {
+Tab *TabManager::new_tab(const std::string &command) {
     // Grab CWD from current focused pane before switching tabs
     std::string start_cwd;
     if (Pane *fp = focused_pane())
@@ -103,7 +103,7 @@ Tab *TabManager::new_tab() {
     setup_pane(pane_raw);
     pane_raw->setup_callbacks(m_platform, m_config);
 
-    if (!pane_raw->spawn_shell(m_loop, start_cwd)) {
+    if (!pane_raw->spawn_shell(m_loop, start_cwd, "", "", command)) {
         m_tabs.pop_back();
         m_active_index = m_tabs.empty() ? -1 : (int)m_tabs.size() - 1;
         return nullptr;

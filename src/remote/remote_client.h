@@ -74,7 +74,8 @@ public:
     void suspend_probes() { disarm_ack_probe(); }
     void verify_link();
     void list_sessions();
-    void create_session(const std::string &name, const std::string &cwd, int cols, int rows);
+    void create_session(const std::string &name, const std::string &cwd, int cols, int rows,
+                        const std::string &command = "");
     // Attach; when we hold anchored output offsets for the session's
     // panes (from a previous attach in this daemon epoch), they ride
     // along so the daemon can resume streams instead of snapshotting.

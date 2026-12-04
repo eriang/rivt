@@ -41,6 +41,9 @@ public:
     // Session name for ATTACH_NAMED, and the name given to a session
     // created with target_sid 0. Set before initialize().
     void set_target_name(const std::string &name) { m_target_name = name; }
+    // Command for the first pane of a session this controller creates
+    // (`rivt -c`); attaching to an existing session leaves it alone.
+    void set_command(const std::string &command) { m_command = command; }
 
     // Upload pasted data to the daemon; cb(path, "") with the file's
     // server-side path, or cb("", error). Fails at once when not attached
@@ -109,6 +112,8 @@ private:
     bool m_kill_on_close = false;
     uint32_t m_target_sid = 0;
     std::string m_target_name;
+    std::string m_command;
+    void create_target_session(const std::string &name);
     struct PendingUpload { UploadCallback cb; int timer = -1; };
     std::unordered_map<uint32_t, PendingUpload> m_uploads;
     void finish_upload(uint32_t id, const std::string &path, const std::string &err);

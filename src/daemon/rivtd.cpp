@@ -759,7 +759,7 @@ private:
             // within one daemon lifetime; a client that reconnects to a
             // restarted daemon must snapshot, never resume.
             w.u32(m_epoch);
-            w.u32(proto::CAP_UPLOAD);
+            w.u32(proto::CAP_UPLOAD | proto::CAP_COMMAND);
             send_control(c, MsgType::HelloOk, w);
             return;
         }
@@ -779,11 +779,12 @@ private:
         case MsgType::CreateSession: {
             std::string name = r.str(), cwd = r.str();
             int cols = r.u16(), rows = r.u16();
+            std::string command = r.remaining() ? r.str() : std::string();
             if (!r.ok || cols < 2 || rows < 2 || cols > 4096 || rows > 4096) {
                 kill_client(c);
                 return;
             }
-            create_session(c, name, cwd, cols, rows);
+            create_session(c, name, cwd, cols, rows, command);
             break;
         }
         case MsgType::Attach: {
@@ -1048,7 +1049,7 @@ private:
     // ---------------- sessions ----------------
 
     void create_session(Client *c, const std::string &name, const std::string &cwd,
-                        int cols, int rows) {
+                        int cols, int rows, const std::string &command = "") {
         uint32_t sid = m_next_sid++;
         Session s;
         s.id = sid;
@@ -1060,7 +1061,7 @@ private:
         // Decided once per session: DISPLAY is baked into its shells.
         if (net::config_switch("serve-x11")) session_x11_init(m_sessions.at(sid), -1);
 
-        uint16_t pid = add_window(m_sessions.at(sid), cwd);
+        uint16_t pid = add_window(m_sessions.at(sid), cwd, command);
         if (!pid) {
             m_sessions.erase(sid);
             proto::Writer w;
@@ -1080,10 +1081,12 @@ private:
 
     // Create a window with one shell pane; announces WindowAdded and the
     // window's layout to attached clients. Returns the pane id, 0 on failure.
-    uint16_t add_window(Session &s, const std::string &cwd) {
+    // The pane runs command instead of a shell when one is given.
+    uint16_t add_window(Session &s, const std::string &cwd, const std::string &command = "") {
         uint16_t pid = alloc_pane_id();
         auto pane = std::make_unique<Pane>(s.cols, s.rows, m_config);
-        if (!pane->spawn_shell(m_loop, shell_dir(cwd), s.agent_path, s.display())) return 0;
+        if (!pane->spawn_shell(m_loop, shell_dir(cwd), s.agent_path, s.display(), command))
+            return 0;
 
         SrvWindow win;
         win.id = m_next_wid++;
