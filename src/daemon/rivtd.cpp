@@ -1085,7 +1085,8 @@ private:
     uint16_t add_window(Session &s, const std::string &cwd, const std::string &command = "") {
         uint16_t pid = alloc_pane_id();
         auto pane = std::make_unique<Pane>(s.cols, s.rows, m_config);
-        if (!pane->spawn_shell(m_loop, shell_dir(cwd), s.agent_path, s.display(), command))
+        if (!pane->spawn_shell(m_loop, shell_dir(cwd), s.agent_path, s.display(), command,
+                               s.name))
             return 0;
 
         SrvWindow win;
@@ -1253,7 +1254,7 @@ private:
         auto pane = std::make_unique<Pane>(target->screen().cols(),
                                            target->screen().rows(), m_config);
         if (!pane->spawn_shell(m_loop, shell_dir(osc7_path(target->cwd)), s.agent_path,
-                                s.display()))
+                                s.display(), "", s.name))
             return;
         if (!wit->layout.split(target, pane.get(), dir)) {
             pane->detach(m_loop);

@@ -21,9 +21,10 @@ public:
 
     // Spawn a shell process, returns true on success. A non-empty command
     // runs as `<login shell> -c <command>` instead of an interactive shell.
+    // A non-empty session (rivtd's session name) is exported as RIVT_SESSION.
     bool spawn(int cols, int rows, const std::string &shell = "", const std::string &cwd = "",
                const std::string &auth_sock = "", const std::string &display = "",
-               const std::string &command = "");
+               const std::string &command = "", const std::string &session = "");
 
     // Adopt an already-open PTY master (daemon handover across exec).
     void adopt(int master_fd, pid_t child_pid) {

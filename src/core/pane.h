@@ -28,7 +28,8 @@ public:
     bool spawn_shell(EventLoop &loop, const std::string &start_cwd = "",
                      const std::string &auth_sock = "",
                      const std::string &display = "",
-                     const std::string &command = "");
+                     const std::string &command = "",
+                     const std::string &session = "");
 
     // Adopt an existing PTY (daemon handover): register fd, no fork.
     void adopt_shell(EventLoop &loop, int master_fd, pid_t child_pid);
