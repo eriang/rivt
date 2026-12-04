@@ -221,6 +221,38 @@ def test_x11(tmp):
                 daemon.kill()
                 daemon.wait()
 
+def test_home_dir(tmp):
+    """A new session's shell starts in $HOME, not in rivtd's own cwd
+    (`/` under a system unit)."""
+    sock = os.path.join(tmp, "home.sock")
+    home = os.path.join(tmp, "home")
+    os.mkdir(home)
+    env = dict(os.environ, SHELL="/bin/sh", HOME=home)
+    daemon = subprocess.Popen([RIVTD, "--socket", sock], env=env, cwd="/")
+    try:
+        for _ in range(100):
+            if os.path.exists(sock): break
+            time.sleep(0.05)
+        c = Conn(sock)
+        c.hello()
+        c.frame(0, CREATE, enc_str("h") + enc_str("") + struct.pack("<HH", 80, 24))
+        sid, pane = struct.unpack("<II", c.expect_control(SESSION_CREATED)[:8])
+        c.frame(0, ATTACH, struct.pack("<I", sid))
+        c.expect_control(ATTACH_OK)
+        c.send_input(pane, b"printf 'W=%s;\\n' \"$(pwd -P)\"\n")
+        out = c.collect_output(pane, b";\r\n").decode(errors="replace")
+        m = re.search(r"W=(/[^;\r\n]*);", out)
+        assert m and m.group(1) == os.path.realpath(home), f"shell cwd: {out!r}"
+        print("home dir ok: new shell starts in $HOME")
+    finally:
+        if daemon.poll() is None:
+            daemon.terminate()
+            try:
+                daemon.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+                daemon.wait()
+
 def parse_layout(payload):
     sid, wid, cols, rows, n = struct.unpack("<IIHHI", payload[:16])
     panes = []
@@ -484,6 +516,7 @@ def main():
         daemon.terminate()
         assert daemon.wait(timeout=5) in (0, -15)
         test_x11(tmp)
+        test_home_dir(tmp)
         print("ALL DAEMON TESTS PASSED")
     finally:
         if daemon.poll() is None:
