@@ -101,9 +101,11 @@ public:
     // Picker chose a remote device by name (host to `rivt --connect`).
     // session/fresh/session_id pick what to attach to: all empty = the
     // newest session; session_id = that exact session (session is its
-    // name, for the title); fresh = a new session.
+    // name, for the title); fresh = a new session, whose first pane runs
+    // command when one is given (a launcher row).
     std::function<void(const std::string &device, const std::string &session,
-                       bool fresh, uint32_t session_id)> on_pick_remote;
+                       bool fresh, uint32_t session_id,
+                       const std::string &command)> on_pick_remote;
     // Picker expanded a device: the host resolves it (blocking directory
     // lookup, so not from inside a key callback) and calls
     // picker_query_sessions().
@@ -166,13 +168,15 @@ private:
     Pane *m_tmux_gateway_pane = nullptr;  // pane whose PTY carries tmux traffic
 
     // Attach picker state (a synthetic pane painted with a menu).
-    enum class PickKind { Local, Device, Session, NewSession, Info };
+    // Launch: a launcher row (core/launchers.h), "+ <name>".
+    enum class PickKind { Local, Device, Session, NewSession, Launch, Info };
     struct PickEntry {
         std::string label;
         PickKind kind;
         std::string name;        // device name (all kinds but Local)
         uint32_t session_id = 0; // Session rows
         std::string session_name = {};  // Session rows (for the window title)
+        std::string command = {};       // Launch rows
     };
     // Session list of the expanded device, fetched lazily.
     enum class SessState { Idle, Loading, Ready, Failed };
@@ -181,10 +185,12 @@ private:
     std::string m_sess_error;
     std::vector<RemoteSessionInfo> m_sess_list;
     std::unique_ptr<RemoteClient> m_sess_client;
-    // "+ new session" asks for a name before connecting.
+    // "+ new session" and launcher rows ask for a name before connecting.
     bool m_pick_naming = false;
     std::string m_pick_name;
     std::string m_pick_name_dev;
+    std::string m_pick_name_what = "new session";  // prompt title
+    std::string m_pick_command;                    // launcher's command, or ""
     bool pick_selectable(int i) const;
     void picker_move(int dir);
     void picker_expand();

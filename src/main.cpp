@@ -201,9 +201,16 @@ int main(int argc, char *argv[]) {
     std::function<void()> new_window_action;
     std::vector<pid_t> spawned_windows;  // Linux: child rivt processes to reap
     // Connect to a named box: (target, session name, fresh session).
-    std::function<bool(const std::string &, const std::string &, bool, uint32_t)> open_remote;
+    // The last argument is a command for the first pane of a new session.
+    std::function<bool(const std::string &, const std::string &, bool, uint32_t,
+                       const std::string &)> open_remote;
     // Picker selections, opened at loop top.
-    struct PendingConnect { std::string target, session; bool fresh; uint32_t session_id; };
+    struct PendingConnect {
+        std::string target, session;
+        bool fresh;
+        uint32_t session_id;
+        std::string command;
+    };
     std::vector<PendingConnect> pending_connect;
     // Picker "list this device's sessions" requests, resolved at loop top
     // (the directory lookup blocks). Window pointers are re-checked against
@@ -287,12 +294,12 @@ int main(int argc, char *argv[]) {
     // Connect to a device by name (directory lookup) or host[:port].
     // Returns false if it couldn't be set up.
     open_remote = [&](const std::string &target, const std::string &session,
-                      bool fresh, uint32_t session_id) -> bool {
+                      bool fresh, uint32_t session_id, const std::string &command) -> bool {
         std::vector<rivt::net::Candidate> candidates;
         std::string sig_id;
         if (!resolve_target(target, candidates, sig_id)) return false;
         auto win = std::make_unique<Window>(base_config, loop);
-        win->set_command(std::exchange(startup_command, {}));
+        win->set_command(command);
         if (!win->init_remote_quic(target, candidates, sig_id, rivt::net::rendezvous_url(),
                                    session, fresh, session_id))
             return false;
@@ -300,8 +307,8 @@ int main(int argc, char *argv[]) {
         loop.add_fd(raw->event_fd(), [raw](uint32_t) { raw->platform()->process_events(); });
         raw->on_new_window = new_window_action;
         raw->on_pick_remote = [&](const std::string &n, const std::string &session,
-                                  bool fresh, uint32_t sid) {
-            pending_connect.push_back({n, session, fresh, sid});
+                                  bool fresh, uint32_t sid, const std::string &command) {
+            pending_connect.push_back({n, session, fresh, sid, command});
         };
         raw->on_close = [](Window *w) { w->mark_closing(); };
         windows.push_back(std::move(win));
@@ -318,8 +325,8 @@ int main(int argc, char *argv[]) {
         loop.add_fd(raw->event_fd(), [raw](uint32_t) { raw->platform()->process_events(); });
         raw->on_new_window = new_window_action;
         raw->on_pick_remote = [&](const std::string &n, const std::string &session,
-                                  bool fresh, uint32_t sid) {
-            pending_connect.push_back({n, session, fresh, sid});
+                                  bool fresh, uint32_t sid, const std::string &command) {
+            pending_connect.push_back({n, session, fresh, sid, command});
         };
         raw->on_close = [](Window *w) { w->mark_closing(); };
         windows.push_back(std::move(win));
@@ -368,7 +375,8 @@ int main(int argc, char *argv[]) {
 #endif
 
     if (!connect_host.empty()) {
-        if (!open_remote(connect_host, connect_session, connect_new, 0)) return 1;
+        if (!open_remote(connect_host, connect_session, connect_new, 0, startup_command))
+            return 1;
     } else if (pick) {
         create_picker_window();
         if (windows.empty()) return 1;
@@ -417,7 +425,7 @@ int main(int argc, char *argv[]) {
             std::vector<PendingConnect> todo;
             todo.swap(pending_connect);
             for (const auto &p : todo)
-                open_remote(p.target, p.session, p.fresh, p.session_id);
+                open_remote(p.target, p.session, p.fresh, p.session_id, p.command);
         }
         // Session lists for the picker: resolve here (blocking lookup), then
         // the window dials on the event loop without blocking it.
