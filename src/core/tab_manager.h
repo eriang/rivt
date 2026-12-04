@@ -14,8 +14,9 @@ class TabManager {
 public:
     TabManager(Config &config, EventLoop &loop, Platform *platform);
 
-    // Create a new tab with a single pane, make it active. Returns the new tab.
-    Tab *new_tab();
+    // Create a new tab with a single pane, make it active. Returns the new
+    // tab. The pane runs command instead of a shell when one is given.
+    Tab *new_tab(const std::string &command = "");
 
     // Close tab by index. Returns false if it was the last tab (caller should quit).
     bool close_tab(int index);

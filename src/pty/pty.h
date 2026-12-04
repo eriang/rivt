@@ -6,10 +6,12 @@ namespace rivt {
 
 #ifdef __APPLE__
 // Child side of Pty::spawn on macOS. rivt re-runs itself with
-// `--pty-exec <shell> <argv0>`; main() hands that to this, which makes the
-// pty (already fd 0, in a fresh session) the controlling terminal and execs
-// the shell. Never returns.
-[[noreturn]] void pty_exec_trampoline(const char *shell, const char *argv0);
+// `--pty-exec <shell> <argv0> [<command>]`; main() hands that to this,
+// which makes the pty (already fd 0, in a fresh session) the controlling
+// terminal and execs the shell (with `-c <command>` when one is given).
+// Never returns.
+[[noreturn]] void pty_exec_trampoline(const char *shell, const char *argv0,
+                                      const char *command);
 #endif
 
 class Pty {
@@ -17,9 +19,11 @@ public:
     Pty();
     ~Pty();
 
-    // Spawn a shell process, returns true on success
+    // Spawn a shell process, returns true on success. A non-empty command
+    // runs as `<login shell> -c <command>` instead of an interactive shell.
     bool spawn(int cols, int rows, const std::string &shell = "", const std::string &cwd = "",
-               const std::string &auth_sock = "", const std::string &display = "");
+               const std::string &auth_sock = "", const std::string &display = "",
+               const std::string &command = "");
 
     // Adopt an already-open PTY master (daemon handover across exec).
     void adopt(int master_fd, pid_t child_pid) {

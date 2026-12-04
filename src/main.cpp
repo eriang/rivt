@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <vector>
 #include <memory>
+#include <utility>
 #include <algorithm>
 
 #ifndef __APPLE__
@@ -66,8 +67,8 @@ int main(int argc, char *argv[]) {
 #ifdef __APPLE__
     // Spawned by Pty::spawn as the shell's launcher: take over the tty and
     // exec the shell. Must come before anything else touches process state.
-    if (argc == 4 && !strcmp(argv[1], "--pty-exec"))
-        pty_exec_trampoline(argv[2], argv[3]);
+    if ((argc == 4 || argc == 5) && !strcmp(argv[1], "--pty-exec"))
+        pty_exec_trampoline(argv[2], argv[3], argc == 5 ? argv[4] : nullptr);
 #endif
     setlocale(LC_ALL, "");
 
@@ -88,6 +89,13 @@ int main(int argc, char *argv[]) {
                 "      --session <s>        attach to session <s> there, creating it if\n"
                 "                           missing: one named session per task/window\n"
                 "      --new                start a new session instead\n"
+                "  rivt -c <command>        run <command> instead of a shell, through your\n"
+                "                           login shell (`$SHELL -l -c <command>`). With\n"
+                "                           --connect it runs in a new remote session, or\n"
+                "                           with --session <s> in session <s> when that is\n"
+                "                           created (attaching to an existing <s> resumes\n"
+                "                           what runs there). The window closes when the\n"
+                "                           command exits.\n"
                 "      --forward-x11        let X clients in remote sessions open windows\n"
                 "                           on this display (like ssh -Y; also on with the\n"
                 "                           file ~/.config/rivt/forward-x11). The server's\n"
@@ -131,6 +139,7 @@ int main(int argc, char *argv[]) {
     std::string connect_host;
     std::string connect_session;  // --session: attach-or-create by name
     bool connect_new = false;     // --new: always a fresh session
+    std::string startup_command;  // -c: the first window runs it, not a shell
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--debug") == 0 || strcmp(argv[i], "-d") == 0) {
             debug_enabled() = true;
@@ -146,6 +155,9 @@ int main(int argc, char *argv[]) {
             connect_session = argv[++i];
         } else if (strcmp(argv[i], "--new") == 0) {
             connect_new = true;
+        } else if ((strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--command") == 0) &&
+                   i + 1 < argc) {
+            startup_command = argv[++i];
         } else if (strcmp(argv[i], "--forward-x11") == 0) {
             rivt::RemoteClient::set_forward_x11(true);
         }
@@ -161,6 +173,14 @@ int main(int argc, char *argv[]) {
         rivt::logmsg("rivt: use either --session or --new, not both\n");
         return 2;
     }
+    if (!startup_command.empty() && (pick || remote)) {
+        rivt::logmsg("rivt: -c works for a local window or with --connect\n");
+        return 2;
+    }
+    // A command gets a session of its own unless one is named: attaching
+    // to the newest session would drop it.
+    if (!startup_command.empty() && !connect_host.empty() && connect_session.empty())
+        connect_new = true;
 
     use_home_if_no_cwd();
 
@@ -218,6 +238,7 @@ int main(int argc, char *argv[]) {
 
     create_window = [&]() {
         auto win = std::make_unique<Window>(base_config, loop);
+        win->set_command(std::exchange(startup_command, {}));
         if (!win->init()) return;
         Window *raw = win.get();
         loop.add_fd(raw->event_fd(), [raw](uint32_t) {
@@ -271,6 +292,7 @@ int main(int argc, char *argv[]) {
         std::string sig_id;
         if (!resolve_target(target, candidates, sig_id)) return false;
         auto win = std::make_unique<Window>(base_config, loop);
+        win->set_command(std::exchange(startup_command, {}));
         if (!win->init_remote_quic(target, candidates, sig_id, rivt::net::rendezvous_url(),
                                    session, fresh, session_id))
             return false;

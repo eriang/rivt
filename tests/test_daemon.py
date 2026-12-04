@@ -14,6 +14,7 @@ SESSION_CLOSED, PANE_EXITED, LAYOUT = 68, 69, 74
 WINDOW_ADDED, WINDOW_CLOSED = 75, 76
 UPLOAD_CHUNK, UPLOAD_DONE = 17, 77
 CAP_UPLOAD = 1
+CAP_COMMAND = 2
 PANE_OUT, PANE_IN, PANE_SNAPSHOT, PANE_SCROLLBACK = 0, 1, 2, 3
 CCAP_X11 = 1
 FWD_CHANNEL_MIN = 0xF000
@@ -244,6 +245,48 @@ def test_home_dir(tmp):
         m = re.search(r"W=(/[^;\r\n]*);", out)
         assert m and m.group(1) == os.path.realpath(home), f"shell cwd: {out!r}"
         print("home dir ok: new shell starts in $HOME")
+    finally:
+        if daemon.poll() is None:
+            daemon.terminate()
+            try:
+                daemon.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+                daemon.wait()
+
+def test_command(tmp):
+    """CreateSession with a command: the first pane runs it through the
+    login shell instead of an interactive shell, and the session closes
+    when it exits."""
+    sock = os.path.join(tmp, "cmd.sock")
+    env = dict(os.environ, SHELL="/bin/sh")
+    daemon = subprocess.Popen([RIVTD, "--socket", sock], env=env)
+    try:
+        for _ in range(100):
+            if os.path.exists(sock): break
+            time.sleep(0.05)
+        c = Conn(sock)
+        c.hello()
+        assert c.caps & CAP_COMMAND, f"no CAP_COMMAND in caps {c.caps:#x}"
+        cmd = "read x; printf 'CMD=%s;%s;\\n' \"$x\" \"$0\"; read y"
+        c.frame(0, CREATE, enc_str("c") + enc_str("") + struct.pack("<HH", 80, 24)
+                + enc_str(cmd))
+        sid, pane = struct.unpack("<II", c.expect_control(SESSION_CREATED)[:8])
+        assert pane, "session with a command not created"
+        c.frame(0, ATTACH, struct.pack("<I", sid))
+        c.expect_control(ATTACH_OK)
+        c.send_input(pane, b"go\n")
+        out = c.collect_output(pane, b";\r\n").decode(errors="replace")
+        assert "CMD=go;-sh;" in out, f"command output: {out!r}"
+        c.send_input(pane, b"\n")
+        seen = set()
+        deadline = time.time() + 10
+        while (PANE_EXITED not in seen or SESSION_CLOSED not in seen) and time.time() < deadline:
+            ch, ty, payload = c.recv_frame()
+            if ch == 0:
+                seen.add(ty)
+        assert PANE_EXITED in seen and SESSION_CLOSED in seen, "command exit did not close"
+        print("command ok: runs via the login shell, session ends with it")
     finally:
         if daemon.poll() is None:
             daemon.terminate()
@@ -517,6 +560,7 @@ def main():
         assert daemon.wait(timeout=5) in (0, -15)
         test_x11(tmp)
         test_home_dir(tmp)
+        test_command(tmp)
         print("ALL DAEMON TESTS PASSED")
     finally:
         if daemon.poll() is None:

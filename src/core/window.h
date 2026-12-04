@@ -25,6 +25,11 @@ public:
     Window(const Config &base_config, EventLoop &loop);
     ~Window();
 
+    // `rivt -c <command>`: the window's first pane runs command instead of
+    // a shell (locally, or in the remote session it creates). Set before
+    // init() / init_remote_quic().
+    void set_command(const std::string &command) { m_command = command; }
+
     bool init();
     bool init_tmux_pty(Pane *gateway_pane);
     // Daemon-backed window: attach to session attach_sid, or create one
@@ -157,6 +162,7 @@ private:
     std::unique_ptr<TmuxController> m_tmux_controller;
     std::unique_ptr<RemoteClient> m_remote_client;
     std::unique_ptr<RemoteController> m_remote_controller;
+    std::string m_command;  // see set_command
     Pane *m_tmux_gateway_pane = nullptr;  // pane whose PTY carries tmux traffic
 
     // Attach picker state (a synthetic pane painted with a menu).

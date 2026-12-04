@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <unistd.h>
 #include <spawn.h>
+#include <utility>
 
 extern "C" { extern char **environ; }
 
@@ -92,7 +93,7 @@ bool Window::init() {
     m_platform->resize_window(m_win_w, m_win_h);
     m_renderer.set_viewport(m_win_w, m_win_h);
 
-    if (!m_tabs->new_tab()) {
+    if (!m_tabs->new_tab(m_command)) {
         rivt::logmsg("Failed to spawn initial shell\n");
         return false;
     }
@@ -458,6 +459,7 @@ bool Window::attach_remote(const std::string &display_name,
     m_remote_controller->set_peer_name(display_name);
     m_remote_controller->set_session_label(session);
     m_remote_controller->set_target_name(session);
+    m_remote_controller->set_command(std::exchange(m_command, {}));
     m_remote_controller->on_exit = [this]() {
         request_close("remote session ended");
     };

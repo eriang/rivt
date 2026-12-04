@@ -33,7 +33,9 @@ enum class MsgType : uint16_t {
     Hello = 1,          // u32 proto_version, u32 client caps (CCAP_*;
                         //   absent from older clients = 0)
     ListSessions = 2,   // -
-    CreateSession = 3,  // str name, str cwd, u16 cols, u16 rows
+    CreateSession = 3,  // str name, str cwd, u16 cols, u16 rows, then
+                        //   optionally str command: the first pane runs
+                        //   `<login shell> -c <command>` (CAP_COMMAND)
     Attach = 4,         // u32 session_id, then 0..n resume entries
                         //   { u32 pane_id, u64 offset }: "my replica of
                         //   pane P is current through absolute output
@@ -101,6 +103,7 @@ enum class MsgType : uint16_t {
 // HelloOk capability bits. Optional features ride on these instead of a
 // PROTO_VERSION bump, so mixed versions still connect.
 constexpr uint32_t CAP_UPLOAD = 1u << 0;   // UploadChunk / UploadDone
+constexpr uint32_t CAP_COMMAND = 1u << 1;  // CreateSession command field
 
 // Hello capability bits: what the client offers the daemon.
 constexpr uint32_t CCAP_X11 = 1u << 0;     // accepts x11 forward channels

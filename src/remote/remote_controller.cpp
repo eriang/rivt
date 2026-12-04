@@ -20,7 +20,7 @@ RemoteController::RemoteController(RemoteClient &client, Window &window, TabMana
             m_client.attach(m_target_sid);
         } else {
             dbg("remote: creating session (%dx%d)", m_cols, m_rows);
-            m_client.create_session(m_target_name, "", m_cols, m_rows);
+            create_target_session(m_target_name);
         }
     };
 
@@ -59,12 +59,12 @@ RemoteController::RemoteController(RemoteClient &client, Window &window, TabMana
                 }
             }
             dbg("remote: creating session '%s'", m_target_name.c_str());
-            m_client.create_session(m_target_name, "", m_cols, m_rows);
+            create_target_session(m_target_name);
             return;
         }
         if (m_target_sid != ATTACH_NEWEST) return;
         if (list.empty()) {
-            m_client.create_session("", "", m_cols, m_rows);
+            create_target_session("");
         } else {
             m_client.attach(list.back().id);
         }
@@ -258,6 +258,17 @@ RemoteController::~RemoteController() {
     if (m_resize_timer >= 0) m_client.loop().remove_timer(m_resize_timer);
     for (auto &[id, up] : m_uploads)
         if (up.timer >= 0) m_client.loop().remove_timer(up.timer);
+}
+
+void RemoteController::create_target_session(const std::string &name) {
+    if (!m_command.empty() && !(m_client.daemon_caps() & proto::CAP_COMMAND)) {
+        // Better no window than a plain shell the user did not ask for.
+        rivt::logmsg("rivt: the rivtd on this server is too old for -c; upgrade it\n");
+        exit();
+        return;
+    }
+    dbg("remote: creating session '%s' (%dx%d)", name.c_str(), m_cols, m_rows);
+    m_client.create_session(name, "", m_cols, m_rows, m_command);
 }
 
 void RemoteController::upload(const std::string &ext, const std::string &data,

@@ -1130,12 +1130,13 @@ void RemoteClient::list_sessions() {
 }
 
 void RemoteClient::create_session(const std::string &name, const std::string &cwd,
-                                  int cols, int rows) {
+                                  int cols, int rows, const std::string &command) {
     proto::Writer w;
     w.str(name);
     w.str(cwd);
     w.u16((uint16_t)cols);
     w.u16((uint16_t)rows);
+    if (!command.empty()) w.str(command);  // only to daemons with CAP_COMMAND
     send_control((uint16_t)MsgType::CreateSession, w);
 }
 
