@@ -22,10 +22,10 @@ Pane::~Pane() {
 
 bool Pane::spawn_shell(EventLoop &loop, const std::string &start_cwd,
                        const std::string &auth_sock, const std::string &display,
-                       const std::string &command) {
+                       const std::string &command, const std::string &session) {
     dbg("spawn_shell: cwd='%s' command='%s'", start_cwd.c_str(), command.c_str());
     if (!m_pty.spawn(m_screen.cols(), m_screen.rows(), "", start_cwd, auth_sock, display,
-                     command))
+                     command, session))
         return false;
     register_pty(loop);
     return true;

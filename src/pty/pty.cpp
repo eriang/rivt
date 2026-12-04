@@ -51,7 +51,7 @@ Pty::~Pty() {
 
 bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string &cwd,
                 const std::string &auth_sock, const std::string &display,
-                const std::string &command) {
+                const std::string &command, const std::string &session) {
     struct winsize ws {};
     ws.ws_col = cols;
     ws.ws_row = rows;
@@ -102,6 +102,8 @@ bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string 
             continue;
         if (!display.empty() && (skip(s, "DISPLAY=") || skip(s, "XAUTHORITY=")))
             continue;
+        if (skip(s, "RIVT_SESSION="))
+            continue;
         env.push_back(s);
     }
     env.push_back("TERM=xterm-256color");
@@ -113,6 +115,7 @@ bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string 
     // rivtd sessions with X11 forwarding: the daemon serves this display
     // and needs no cookie, so a stale XAUTHORITY must not leak in.
     if (!display.empty()) env.push_back("DISPLAY=" + display);
+    if (!session.empty()) env.push_back("RIVT_SESSION=" + session);
     std::vector<char *> envp;
     for (auto &s : env) envp.push_back(s.data());
     envp.push_back(nullptr);
@@ -189,6 +192,9 @@ bool Pty::spawn(int cols, int rows, const std::string &shell, const std::string 
         setenv("TERM_PROGRAM_VERSION", "1.2.0", 1);
         // rivtd sessions: agent requests bridge to the attached client.
         if (!auth_sock.empty()) setenv("SSH_AUTH_SOCK", auth_sock.c_str(), 1);
+        // Never inherited: only rivtd sessions name one.
+        if (!session.empty()) setenv("RIVT_SESSION", session.c_str(), 1);
+        else unsetenv("RIVT_SESSION");
         if (!display.empty()) {
             setenv("DISPLAY", display.c_str(), 1);
             unsetenv("XAUTHORITY");

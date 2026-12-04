@@ -240,11 +240,12 @@ def test_home_dir(tmp):
         sid, pane = struct.unpack("<II", c.expect_control(SESSION_CREATED)[:8])
         c.frame(0, ATTACH, struct.pack("<I", sid))
         c.expect_control(ATTACH_OK)
-        c.send_input(pane, b"printf 'W=%s;\\n' \"$(pwd -P)\"\n")
+        c.send_input(pane, b"printf 'W=%s;S=%s;\\n' \"$(pwd -P)\" \"$RIVT_SESSION\"\n")
         out = c.collect_output(pane, b";\r\n").decode(errors="replace")
-        m = re.search(r"W=(/[^;\r\n]*);", out)
+        m = re.search(r"W=(/[^;\r\n]*);S=([^;\r\n]*);", out)
         assert m and m.group(1) == os.path.realpath(home), f"shell cwd: {out!r}"
-        print("home dir ok: new shell starts in $HOME")
+        assert m.group(2) == "h", f"RIVT_SESSION: {out!r}"
+        print("home dir ok: new shell starts in $HOME, RIVT_SESSION set")
     finally:
         if daemon.poll() is None:
             daemon.terminate()
