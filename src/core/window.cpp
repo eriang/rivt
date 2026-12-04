@@ -1389,6 +1389,41 @@ void Window::handle_mouse(const MouseEvent &mouse) {
     if (cell_col >= cols) cell_col = cols - 1;
     if (cell_row >= rows) cell_row = rows - 1;
 
+    // URL detection: cursor shape on modifier+hover, open on
+    // modifier+click. Cmd on macOS (the platform convention), Ctrl
+    // elsewhere. Checked before mouse reporting, so links also open in
+    // programs that take the mouse (Claude Code, vim, less): a
+    // modifier+click on a link is never reported to them.
+#ifdef __APPLE__
+    bool url_mod = mouse.mods & KeyMod::Super;
+    static constexpr const char *kOpener = "open";
+#else
+    bool url_mod = mouse.mods & KeyMod::Ctrl;
+    static constexpr const char *kOpener = "xdg-open";
+#endif
+    if (url_mod && m_config.url_detection) {
+        std::string url = screen.detect_url_at(cell_row, cell_col);
+        if (!url.empty()) {
+            m_platform->set_mouse_cursor(Platform::MouseCursor::Hand);
+            if (mouse.button == MouseButton::Left && !mouse.motion) {
+                if (mouse.pressed) {
+                    // Open the URL, fire and forget
+                    pid_t pid;
+                    const char *argv[] = {kOpener, url.c_str(), nullptr};
+                    posix_spawnp(&pid, kOpener, nullptr, nullptr,
+                                 const_cast<char **>(argv), ::environ);
+                }
+                // The release is swallowed too, so the program never
+                // sees half a click.
+                return;
+            }
+        } else {
+            m_platform->set_mouse_cursor(Platform::MouseCursor::Default);
+        }
+    } else if (!url_mod) {
+        m_platform->set_mouse_cursor(Platform::MouseCursor::Default);
+    }
+
     int mm = screen.mouse_mode();
     if (mm) {
         bool report = false;
@@ -1424,35 +1459,6 @@ void Window::handle_mouse(const MouseEvent &mouse) {
             screen.scroll_viewport(delta);
             m_needs_render = true;
         }
-    }
-
-    // URL detection: cursor shape on modifier+hover, open on
-    // modifier+click. Cmd on macOS (the platform convention), Ctrl
-    // elsewhere.
-#ifdef __APPLE__
-    bool url_mod = mouse.mods & KeyMod::Super;
-    static constexpr const char *kOpener = "open";
-#else
-    bool url_mod = mouse.mods & KeyMod::Ctrl;
-    static constexpr const char *kOpener = "xdg-open";
-#endif
-    if (url_mod && m_config.url_detection) {
-        std::string url = screen.detect_url_at(cell_row, cell_col);
-        if (!url.empty()) {
-            m_platform->set_mouse_cursor(Platform::MouseCursor::Hand);
-            if (mouse.button == MouseButton::Left && mouse.pressed && !mouse.motion) {
-                // Open the URL, fire and forget
-                pid_t pid;
-                const char *argv[] = {kOpener, url.c_str(), nullptr};
-                posix_spawnp(&pid, kOpener, nullptr, nullptr,
-                             const_cast<char **>(argv), ::environ);
-                return;
-            }
-        } else {
-            m_platform->set_mouse_cursor(Platform::MouseCursor::Default);
-        }
-    } else if (!url_mod) {
-        m_platform->set_mouse_cursor(Platform::MouseCursor::Default);
     }
 
     // Selection handling (only when mouse mode is off)
