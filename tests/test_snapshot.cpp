@@ -154,6 +154,15 @@ TEST(hyperlink_roundtrip) {
     ASSERT_STR_EQ(r.screen.hyperlink_uri(id2), "https://other.org");
 }
 
+TEST(title_roundtrip) {
+    TestTerminal t;
+    t.feed("\033]2;first\007\033]0;vim main.cpp\007text");
+    auto blob = proto::Snapshot::serialize(t.screen, t.parser);
+    TestTerminal r;
+    ASSERT_TRUE(proto::Snapshot::deserialize(r.screen, r.parser, blob.data(), blob.size()));
+    ASSERT_STR_EQ(r.screen.title(), "vim main.cpp");
+}
+
 TEST(restore_marks_dirty) {
     TestTerminal t;
     t.feed("content");

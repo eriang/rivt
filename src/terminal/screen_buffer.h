@@ -194,6 +194,9 @@ public:
     // Synchronized update (DEC private mode 2026)
     bool synchronized_update() const { return m_mode_synchronized_update; }
 
+    // Last title set by OSC 0/2 (empty if none)
+    const std::string &title() const { return m_title; }
+
     // Callbacks
     std::function<void(const std::string &)> on_title_change;
     std::function<void()> on_bell;
@@ -299,6 +302,8 @@ private:
     // Kitty keyboard protocol — stack of flag sets
     std::vector<int> m_kitty_kbd_stack;
     std::vector<int> m_saved_kitty_kbd_stack;  // saved on alt screen entry
+
+    std::string m_title;  // last OSC 0/2 title
 
     // OSC 8 hyperlink state
     std::unordered_map<uint16_t, std::string> m_hyperlinks;  // id → URI

@@ -22,6 +22,7 @@ enum : uint8_t {
     SEC_KITTY = 9,
     SEC_HYPERLINKS = 10,
     SEC_PARSER = 11,
+    SEC_TITLE = 12,
 };
 
 // Mode bitmask (SEC_MODES)
@@ -205,6 +206,11 @@ std::vector<uint8_t> Snapshot::serialize(const ScreenBuffer &sb, const VtParser 
         w.str(vp.m_dcs_param_str);
         append_section(out, SEC_PARSER, w);
     }
+    {
+        Writer w;
+        w.str(sb.m_title);
+        append_section(out, SEC_TITLE, w);
+    }
     return std::move(out.buf);
 }
 
@@ -341,6 +347,9 @@ bool Snapshot::deserialize(ScreenBuffer &sb, VtParser &vp,
             vp.m_dcs_param_str = r.str();
             break;
         }
+        case SEC_TITLE:
+            sb.m_title = r.str();
+            break;
         default:
             break;  // unknown section: skip (already consumed)
         }

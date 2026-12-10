@@ -953,6 +953,7 @@ void ScreenBuffer::osc_dispatch(int command, const std::string &payload) {
     switch (command) {
         case 0: // Set icon name and window title
         case 2: // Set window title
+            m_title = payload;
             if (on_title_change) on_title_change(payload);
             break;
         case 1: // Set icon name (ignore separately)

@@ -149,6 +149,10 @@ RemoteController::RemoteController(RemoteClient &client, Window &window, TabMana
         // layout geometry wins.
         if (p->screen().cols() != cols || p->screen().rows() != rows)
             p->resize(cols, rows);
+        // The OSC that set the title is not in the replayed stream, so a
+        // pane first seen through a snapshot gets its title from there.
+        if (!p->screen().title().empty() && p->on_title_change)
+            p->on_title_change(p, p->screen().title());
         // Fresh authoritative state: outstanding predictions are void.
         auto shit = m_shadow.find(pane_id);
         if (shit != m_shadow.end()) predict_reset(pane_id, shit->second, "snapshot");
