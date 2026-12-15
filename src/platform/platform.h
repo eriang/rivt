@@ -100,6 +100,7 @@ public:
     std::function<void()> on_menu_close_window;
     std::function<void()> on_menu_copy;
     std::function<void()> on_menu_paste;
+    std::function<void()> on_menu_zoom_pane;  // View > Zoom Pane
     // Files dropped on the window (macOS Finder drag): their paths,
     // shell-escaped and space-separated, with the drop position in
     // window pixels.

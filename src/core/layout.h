@@ -68,6 +68,13 @@ public:
     // Get all leaf panes in order
     void collect_panes(std::vector<Pane *> &out) const;
 
+    // Zoom: one pane fills the whole area at the next compute_layout and
+    // the others are marked Pane::hidden (they keep their normal size, so
+    // unzooming doesn't resize their programs twice). Splitting, closing
+    // the zoomed pane and navigating all drop or ignore the zoom.
+    Pane *zoomed() const { return m_zoomed; }
+    void set_zoomed(Pane *pane) { m_zoomed = pane; }
+
     // Get root node (for inspection)
     LayoutNode *root() { return m_root.get(); }
 
@@ -92,6 +99,7 @@ private:
     void collect_centers(const LayoutNode *node, std::vector<PaneCenter> &out) const;
 
     std::unique_ptr<LayoutNode> m_root;
+    Pane *m_zoomed = nullptr;
 };
 
 } // namespace rivt

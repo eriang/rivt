@@ -407,11 +407,18 @@ void RemoteController::apply_layout(uint32_t wid, int cols, int rows,
         }
         if (p->screen().cols() != g.cols || p->screen().rows() != g.rows)
             p->resize(g.cols, g.rows);
+        p->hidden = g.hidden;
         PaneEntry &e = m_pane_map[g.id];
         e.gx = g.x;
         e.gy = g.y;
         p->rect = {m_content_x + g.x * m_cell_w, m_content_y + g.y * m_cell_h,
                    g.cols * m_cell_w, g.rows * m_cell_h};
+    }
+
+    // Zoomed by someone: focus goes to the pane that is showing.
+    if (tab->focused_pane && tab->focused_pane->hidden) {
+        for (auto &p : tab->panes)
+            if (!p->hidden) { tab->focused_pane = p.get(); break; }
     }
 
     // Drop panes this window no longer has.
@@ -756,6 +763,17 @@ void RemoteController::resize_pane_edge(Pane *pane, bool horizontal, int delta_c
                                  horizontal ? 0 : delta_cells);
             return;
         }
+}
+
+bool RemoteController::toggle_zoom(Pane *pane) {
+    if (!m_active) return false;
+    if (!(m_client.daemon_caps() & proto::CAP_ZOOM)) return false;
+    for (const auto &[id, e] : m_pane_map)
+        if (e.pane == pane) {
+            m_client.toggle_zoom(id);
+            return true;
+        }
+    return false;
 }
 
 void RemoteController::refresh_status() {

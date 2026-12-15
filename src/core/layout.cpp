@@ -14,6 +14,7 @@ void LayoutTree::init(Pane *pane) {
 
 bool LayoutTree::split(Pane *target, Pane *new_pane, SplitDir dir) {
     if (!m_root) return false;
+    m_zoomed = nullptr;  // a new pane shows up: back to the full layout
 
     // Find the leaf containing target
     LayoutNode *leaf = find_leaf(m_root.get(), target);
@@ -37,6 +38,7 @@ bool LayoutTree::split(Pane *target, Pane *new_pane, SplitDir dir) {
 
 bool LayoutTree::remove(Pane *target) {
     if (!m_root) return false;
+    if (m_zoomed == target) m_zoomed = nullptr;
 
     // Special case: root is the target leaf
     if (m_root->is_leaf() && m_root->pane == target) {
@@ -70,8 +72,24 @@ bool LayoutTree::remove(Pane *target) {
 
 void LayoutTree::compute_layout(int x, int y, int w, int h, int border_width,
                                  int cell_w, int cell_h) {
-    if (m_root)
-        compute_node(m_root.get(), x, y, w, h, border_width, cell_w, cell_h);
+    if (!m_root) return;
+    std::vector<Pane *> all;
+    collect_panes(all);
+    if (m_zoomed && std::find(all.begin(), all.end(), m_zoomed) == all.end())
+        m_zoomed = nullptr;
+    if (all.size() < 2) m_zoomed = nullptr;
+
+    compute_node(m_root.get(), x, y, w, h, border_width, cell_w, cell_h);
+    for (Pane *p : all) p->hidden = m_zoomed && p != m_zoomed;
+    if (!m_zoomed) return;
+
+    m_zoomed->rect = {x, y, w, h};
+    int cols = cell_w > 0 ? w / cell_w : 1;
+    int rows = cell_h > 0 ? h / cell_h : 1;
+    if (cols < 1) cols = 1;
+    if (rows < 1) rows = 1;
+    if (cols != m_zoomed->screen().cols() || rows != m_zoomed->screen().rows())
+        m_zoomed->resize(cols, rows);
 }
 
 void LayoutTree::compute_node(LayoutNode *node, int x, int y, int w, int h,
@@ -87,6 +105,7 @@ void LayoutTree::compute_node(LayoutNode *node, int x, int y, int w, int h,
         int rows = cell_h > 0 ? h / cell_h : 1;
         if (cols < 1) cols = 1;
         if (rows < 1) rows = 1;
+        if (node->pane == m_zoomed) return;  // sized by compute_layout
         if (cols != node->pane->screen().cols() || rows != node->pane->screen().rows()) {
             node->pane->resize(cols, rows);
         }
@@ -143,6 +162,7 @@ static LayoutNode *divider_at_node(LayoutNode *node, int px, int py, int slop) {
 }
 
 LayoutNode *LayoutTree::divider_at(int px, int py, int slop) {
+    if (m_zoomed) return nullptr;
     return divider_at_node(m_root.get(), px, py, slop);
 }
 
@@ -175,6 +195,7 @@ static LayoutNode *edge_split_node(LayoutNode *node, Pane *t, SplitDir dir) {
 }
 
 bool LayoutTree::resize_edge(Pane *target, bool horizontal, int delta) {
+    if (m_zoomed) return false;
     SplitDir dir = horizontal ? SplitDir::Vertical : SplitDir::Horizontal;
     LayoutNode *split = edge_split_node(m_root.get(), target, dir);
     if (!split) return false;
@@ -194,6 +215,7 @@ Pane *LayoutTree::pane_at(int px, int py) const {
 
 Pane *LayoutTree::pane_at_node(const LayoutNode *node, int px, int py) const {
     if (node->is_leaf()) {
+        if (node->pane->hidden) return nullptr;
         const auto &r = node->pane->rect;
         if (px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h)
             return node->pane;
@@ -206,7 +228,7 @@ Pane *LayoutTree::pane_at_node(const LayoutNode *node, int px, int py) const {
 }
 
 Pane *LayoutTree::navigate(Pane *from, NavDir dir) const {
-    if (!m_root) return from;
+    if (!m_root || m_zoomed) return from;
 
     std::vector<PaneCenter> centers;
     collect_centers(m_root.get(), centers);

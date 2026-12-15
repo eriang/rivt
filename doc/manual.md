@@ -243,10 +243,23 @@ Applies to any rivt window, local or connected to a server:
 | Ctrl+Shift+D / E | split right / below |
 | Ctrl+Shift+W | close pane |
 | Ctrl+Shift+←↑↓→ | move focus between panes |
+| Ctrl+Shift+Z | zoom the pane to the whole window / back (also View > Zoom Pane on macOS) |
 | Alt+1…9 | switch tab |
 | Ctrl+Shift+F | search scrollback |
 | Ctrl+Shift+C / V | copy / paste |
 | Ctrl+Shift + / − / 0 | font size up / down / reset |
+
+**Zoom.** Ctrl+Shift+Z (Cmd+Shift+Z on macOS) makes the focused pane fill
+the window and hides the others; press it again to bring them back. The
+hidden panes keep running and keep their sizes. Splitting or closing the
+zoomed pane also ends the zoom. In a rivtd session the daemon holds the
+zoom, so every client attached to the session sees it, and the rivtd on the
+server must be new enough (otherwise rivt says so). Not available in tmux
+windows (`-CC`).
+
+**Dropping files (macOS).** Dragging files from Finder onto a window pastes
+their paths, shell-escaped and space-separated, into the pane under the
+drop. The paths are the Mac's, also in a remote session.
 
 **Pasting images.** When the clipboard holds an image and no text,
 paste saves the image to a file and pastes the file's path instead. In a

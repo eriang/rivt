@@ -727,6 +727,11 @@ void RemoteClient::dispatch_control(uint16_t type, const uint8_t *data, size_t l
             g.rows = r.u16();
             panes.push_back(g);
         }
+        if (r.ok && r.remaining() >= 4) {
+            uint32_t zoomed = r.u32();
+            if (zoomed)
+                for (auto &g : panes) g.hidden = g.id != zoomed;
+        }
         if (r.ok && on_layout) on_layout(sid, wid, cols, rows, panes);
         break;
     }
@@ -1100,6 +1105,13 @@ void RemoteClient::resize_pane(uint32_t pane_id, int dx, int dy) {
     w.i32(dx);
     w.i32(dy);
     send_control((uint16_t)MsgType::ResizePane, w);
+}
+
+void RemoteClient::toggle_zoom(uint32_t pane_id) {
+    proto::Writer w;
+    w.u32(pane_id);
+    w.u8(2);
+    send_control((uint16_t)MsgType::ZoomPane, w);
 }
 
 uint32_t RemoteClient::upload_file(const std::string &ext, const std::string &data) {

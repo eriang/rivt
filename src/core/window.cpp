@@ -221,6 +221,7 @@ void Window::setup_callbacks() {
         std::string text = pane->screen().get_selection_text();
         if (!text.empty()) m_platform->set_clipboard(text, false);
     };
+    m_platform->on_menu_zoom_pane = [this]() { toggle_zoom_pane(); };
     m_platform->on_menu_paste = [this]() {
         paste_into(m_tabs ? m_tabs->focused_pane() : nullptr, false);
     };
@@ -231,7 +232,7 @@ void Window::setup_callbacks() {
         Pane *target = nullptr;
         for (auto &p : tab->panes) {
             const auto &r = p->rect;
-            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+            if (!p->hidden && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
                 target = p.get();
                 break;
             }
@@ -925,6 +926,31 @@ void Window::handle_resize(int w, int h) {
     m_needs_render = true;
 }
 
+// Maximize the focused pane to the whole window, or put it back.
+void Window::toggle_zoom_pane() {
+    Tab *tab = m_tabs ? m_tabs->active_tab() : nullptr;
+    if (!tab || !tab->focused_pane || m_picker_active) return;
+    if (m_tmux_controller && m_tmux_controller->is_active()) {
+        show_toast("zoom isn't supported in tmux windows");
+        return;
+    }
+    if (m_remote_controller && m_remote_controller->is_active()) {
+        if (tab->panes.size() < 2) return;
+        if (!m_remote_controller->toggle_zoom(tab->focused_pane))
+            show_toast("this rivtd is too old to zoom panes (upgrade it)");
+        return;
+    }
+    if (remote_offline()) {
+        refuse_offline("zoom the pane");
+        return;
+    }
+    LayoutTree &lt = tab->layout;
+    Pane *fp = tab->focused_pane;
+    lt.set_zoomed(lt.zoomed() == fp ? nullptr : fp);
+    recompute();
+    m_needs_render = true;
+}
+
 void Window::paste_text(Pane *target, const std::string &text) {
     if (target->screen().bracketed_paste()) {
         target->write("\033[200~");
@@ -1134,6 +1160,10 @@ void Window::handle_key(const KeyEvent &raw_key) {
             case XKB_KEY_w:
                 close_focused_pane_routed("last pane closed by key");
                 return;
+            case XKB_KEY_Z:
+            case XKB_KEY_z:
+                toggle_zoom_pane();
+                return;
             // Pane navigation
             case XKB_KEY_Left:
                 m_tabs->navigate_pane(NavDir::Left);
@@ -1342,6 +1372,7 @@ void Window::handle_mouse(const MouseEvent &mouse) {
             div = tab->layout.divider_at(mouse.x, mouse.y, 4);
         } else if (m_remote_controller && m_remote_controller->is_active()) {
             for (auto &p : tab->panes) {
+                if (p->hidden) continue;
                 const auto &r = p->rect;
                 if (mouse.y >= r.y && mouse.y < r.y + r.h &&
                     mouse.x >= r.x + r.w && mouse.x < r.x + r.w + met.cell_width &&
@@ -1382,6 +1413,7 @@ void Window::handle_mouse(const MouseEvent &mouse) {
     Pane *target_pane = nullptr;
     if (tab->tmux_managed) {
         for (auto &p : tab->panes) {
+            if (p->hidden) continue;
             auto &r = p->rect;
             if (mouse.x >= r.x && mouse.x < r.x + r.w &&
                 mouse.y >= r.y && mouse.y < r.y + r.h) {
@@ -1664,6 +1696,9 @@ void Window::render_if_needed() {
         } else {
             tab->layout.collect_panes(panes);
         }
+        panes.erase(std::remove_if(panes.begin(), panes.end(),
+                                   [](Pane *p) { return p->hidden; }),
+                    panes.end());
 
         for (Pane *p : panes) {
             const auto &r = p->rect;

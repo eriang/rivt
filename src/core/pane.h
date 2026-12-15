@@ -71,6 +71,9 @@ public:
 
     // Layout rect (pixel coordinates within the window)
     PaneRect rect;
+    // Zoomed away: another pane of the tab fills the window. Not drawn,
+    // not hit-tested; keeps its size and keeps receiving output.
+    bool hidden = false;
 
     // Set up platform-dependent callbacks (title, clipboard, etc.)
     void setup_callbacks(Platform *platform, const Config &config);

@@ -35,6 +35,7 @@ struct RemoteSessionInfo {
 struct RemotePaneGeom {
     uint32_t id;
     int x, y, cols, rows;  // cell units within the session grid
+    bool hidden = false;   // another pane of the window is zoomed
 };
 
 // Client side of the rivtd attach protocol: framing, command encoding,
@@ -85,6 +86,8 @@ public:
     void split(uint32_t pane_id, bool horizontal);  // false = side by side
     void close_pane(uint32_t pane_id);
     void resize_pane(uint32_t pane_id, int dx_cells, int dy_cells);
+    // Toggle the pane's zoom (fills its window). Requires CAP_ZOOM.
+    void toggle_zoom(uint32_t pane_id);
     void new_window();
     void close_window(uint32_t window_id);
     void fetch_scrollback(uint32_t pane_id, uint32_t end_abs, uint32_t count);

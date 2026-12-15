@@ -57,6 +57,7 @@ CocoaApp &CocoaApp::instance() {
 
 @interface RivtAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate>
 - (void)rivtFocusWindow:(id)sender;
+- (void)rivtZoomPane:(id)sender;
 - (void)rivtNewWindow:(id)sender;
 - (void)rivtCloseWindow:(id)sender;
 @end
@@ -117,6 +118,12 @@ static const NSInteger kWindowListTag = 7001;
         else if ([w isKeyWindow]) [it setState:NSControlStateValueOn];
         [menu addItem:it];
     }
+}
+
+- (void)rivtZoomPane:(id)sender {
+    (void)sender;
+    auto *b = CocoaApp::instance().key_backend;
+    if (b && b->on_menu_zoom_pane) b->on_menu_zoom_pane();
 }
 
 - (void)rivtFocusWindow:(id)sender {
@@ -273,6 +280,11 @@ void CocoaApp::build_menu() {
                                               action:@selector(toggleFullScreen:)
                                        keyEquivalent:@"f"];
         [fs setKeyEquivalentModifierMask:(NSEventModifierFlagControl | NSEventModifierFlagCommand)];
+        // No key equivalent: the key (Cmd-Shift-Z) reaches the terminal
+        // like the other pane shortcuts.
+        [viewMenu addItemWithTitle:@"Zoom Pane"
+                            action:@selector(rivtZoomPane:)
+                     keyEquivalent:@""];
         [viewMenu setDelegate:delegate];
         [viewItem setSubmenu:viewMenu];
     }

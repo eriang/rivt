@@ -759,7 +759,7 @@ private:
             // within one daemon lifetime; a client that reconnects to a
             // restarted daemon must snapshot, never resume.
             w.u32(m_epoch);
-            w.u32(proto::CAP_UPLOAD | proto::CAP_COMMAND);
+            w.u32(proto::CAP_UPLOAD | proto::CAP_COMMAND | proto::CAP_ZOOM);
             send_control(c, MsgType::HelloOk, w);
             return;
         }
@@ -955,6 +955,23 @@ private:
                 if (dx) changed |= win.layout.resize_edge(it->second.pane, true, dx);
                 if (dy) changed |= win.layout.resize_edge(it->second.pane, false, dy);
                 if (changed) relayout(s, win);
+                break;
+            }
+            break;
+        }
+        case MsgType::ZoomPane: {
+            uint32_t pid = r.u32();
+            uint8_t mode = r.u8();
+            if (!r.ok) return;
+            auto it = m_panes.find((uint16_t)pid);
+            if (it == m_panes.end() || it->second.sid != c->attached) return;
+            Session &s = m_sessions.at(it->second.sid);
+            for (auto &win : s.windows) {
+                if (win.id != it->second.wid) continue;
+                Pane *pane = it->second.pane;
+                bool on = mode == 2 ? win.layout.zoomed() != pane : mode == 1;
+                win.layout.set_zoomed(on ? pane : nullptr);
+                relayout(s, win);
                 break;
             }
             break;
@@ -1224,6 +1241,12 @@ private:
             w.u16((uint16_t)pane->rect.w);
             w.u16((uint16_t)pane->rect.h);
         }
+        uint32_t zoomed = 0;
+        if (Pane *z = win.layout.zoomed())
+            for (auto &[pid, pane] : win.panes)
+                if (pane.get() == z) zoomed = pid;
+        // Trailing field: readers that predate it stop before it.
+        w.u32(zoomed);
         send_control(c, MsgType::LayoutUpdate, w);
     }
 

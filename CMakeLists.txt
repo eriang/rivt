@@ -343,6 +343,30 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 add_test(NAME launchers COMMAND test_launchers)
 
+add_executable(test_layout
+    tests/test_layout.cpp
+    src/core/layout.cpp
+    src/core/pane.cpp
+    src/core/config.cpp
+    src/core/util.cpp
+    src/pty/pty.cpp
+    src/terminal/vt_parser.cpp
+    src/terminal/screen_buffer.cpp
+    src/terminal/kitty_graphics.cpp
+    src/terminal/image_store.cpp
+    $<IF:$<BOOL:${APPLE}>,src/core/event_loop_kqueue.mm,src/core/event_loop.cpp>
+)
+target_include_directories(test_layout PRIVATE src src/third_party)
+target_compile_options(test_layout PRIVATE -Wall -Wextra -Wpedantic)
+if(APPLE)
+    target_link_libraries(test_layout PRIVATE ${COCOA_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_options(test_layout PRIVATE -Og -ggdb -fsanitize=address)
+    target_link_options(test_layout PRIVATE -fsanitize=address)
+endif()
+add_test(NAME layout COMMAND test_layout)
+
 # Standalone TURN relay soak tester (manual diagnostic, not a ctest).
 add_executable(turn_soak
     tests/turn_soak.cpp

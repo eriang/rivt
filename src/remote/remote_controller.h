@@ -77,6 +77,9 @@ public:
     // Divider drag on a remote pane: move its right/bottom edge by
     // delta cells (daemon relayouts; LayoutUpdate brings new rects).
     void resize_pane_edge(Pane *pane, bool horizontal, int delta_cells);
+    // Ask the daemon to zoom/unzoom the pane. False when it can't (not
+    // connected, or the daemon predates CAP_ZOOM).
+    bool toggle_zoom(Pane *pane);
     // Returns true if the tab is remote-managed and its close was
     // requested from the daemon (teardown happens on WindowClosed).
     bool request_close_tab(Tab *tab);

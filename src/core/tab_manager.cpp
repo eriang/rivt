@@ -311,7 +311,7 @@ void TabManager::navigate_pane(NavDir dir) {
         int fx = f.x + f.w / 2, fy = f.y + f.h / 2;
         int best = INT_MAX;
         for (auto &p : tab->panes) {
-            if (p.get() == tab->focused_pane) continue;
+            if (p.get() == tab->focused_pane || p->hidden) continue;
             const PaneRect &r = p->rect;
             int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
             bool ok = (dir == NavDir::Left && cx < fx) ||
