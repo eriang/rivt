@@ -468,8 +468,47 @@ static void close_window_and_refocus(RivtWindow *win) {
         _drag_button = rivt::MouseButton::NoButton;
         _dragging = false;
         self.wantsLayer = YES;
+        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
     }
     return self;
+}
+
+// Files dragged in from Finder paste their paths, shell-escaped like
+// Terminal.app does, followed by a space.
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    (void)sender;
+    return (_backend && _backend->on_drop_text) ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    return [self draggingEntered:sender];
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    if (!_backend || !_backend->on_drop_text) return NO;
+    NSArray<NSURL *> *urls = [[sender draggingPasteboard]
+        readObjectsForClasses:@[[NSURL class]]
+                      options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    std::string text;
+    for (NSURL *u in urls) {
+        const char *path = [[u path] fileSystemRepresentation];
+        if (!path || !*path) continue;
+        for (const char *c = path; *c; c++) {
+            unsigned char ch = (unsigned char)*c;
+            bool plain = isalnum(ch) || ch >= 0x80 || strchr("_./-+,:@%=~", ch);
+            if (!plain) text += '\\';
+            text += (char)ch;
+        }
+        text += ' ';
+    }
+    if (text.empty()) return NO;
+    NSPoint w = [sender draggingLocation];  // window base coords, Y-up
+    NSRect vf = [self convertRect:[self bounds] toView:nil];
+    CGFloat scale = [[self window] backingScaleFactor];
+    int x = (int)((w.x - NSMinX(vf)) * scale);
+    int y = (int)((NSMaxY(vf) - w.y) * scale);
+    _backend->on_drop_text(text, x, y);
+    return YES;
 }
 
 - (BOOL)acceptsFirstResponder { return YES; }

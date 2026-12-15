@@ -100,6 +100,10 @@ public:
     std::function<void()> on_menu_close_window;
     std::function<void()> on_menu_copy;
     std::function<void()> on_menu_paste;
+    // Files dropped on the window (macOS Finder drag): their paths,
+    // shell-escaped and space-separated, with the drop position in
+    // window pixels.
+    std::function<void(const std::string &text, int x, int y)> on_drop_text;
 
     static std::unique_ptr<Platform> create();
 

@@ -225,6 +225,21 @@ void Window::setup_callbacks() {
         paste_into(m_tabs ? m_tabs->focused_pane() : nullptr, false);
     };
 
+    m_platform->on_drop_text = [this](const std::string &text, int x, int y) {
+        Tab *tab = m_tabs ? m_tabs->active_tab() : nullptr;
+        if (!tab || m_picker_active) return;
+        Pane *target = nullptr;
+        for (auto &p : tab->panes) {
+            const auto &r = p->rect;
+            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+                target = p.get();
+                break;
+            }
+        }
+        if (!target) target = tab->focused_pane;
+        if (target) paste_text(target, text);
+    };
+
     // Detect tmux -CC control mode in any pane's PTY output
     m_tabs->on_tmux_control_mode = [this](Pane *pane) {
         start_tmux_from_pane(pane);
