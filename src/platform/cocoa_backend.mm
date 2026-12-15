@@ -23,6 +23,7 @@
 #include <vector>
 
 @class RivtAppDelegate;
+@class RivtWindow;
 @class RivtView;
 @class RivtWindow;
 
@@ -54,7 +55,8 @@ CocoaApp &CocoaApp::instance() {
 
 } // namespace
 
-@interface RivtAppDelegate : NSObject <NSApplicationDelegate>
+@interface RivtAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate>
+- (void)rivtFocusWindow:(id)sender;
 - (void)rivtNewWindow:(id)sender;
 - (void)rivtCloseWindow:(id)sender;
 @end
@@ -84,6 +86,45 @@ CocoaApp &CocoaApp::instance() {
     if (!flag && rivt::Platform::new_window_handler())
         rivt::Platform::new_window_handler()();
     return YES;
+}
+
+// View menu: everything below the tagged separator lists the open
+// terminal windows (rebuilt each time the menu opens); picking one
+// brings it to the front.
+static const NSInteger kWindowListTag = 7001;
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    for (NSInteger i = [menu numberOfItems] - 1; i >= 0; i--)
+        if ([[menu itemAtIndex:i] tag] == kWindowListTag) [menu removeItemAtIndex:i];
+    NSMutableArray<NSWindow *> *wins = [NSMutableArray array];
+    for (NSWindow *w in [NSApp windows])
+        if ([w isKindOfClass:NSClassFromString(@"RivtWindow")] && ![w isExcludedFromWindowsMenu])
+            [wins addObject:w];
+    if ([wins count] == 0) return;
+    NSMenuItem *sep = [NSMenuItem separatorItem];
+    [sep setTag:kWindowListTag];
+    [menu addItem:sep];
+    for (NSWindow *w in wins) {
+        NSString *title = [w title];
+        if ([title length] == 0) title = @"rivt";
+        NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:title
+                                                    action:@selector(rivtFocusWindow:)
+                                             keyEquivalent:@""];
+        [it setTarget:self];
+        [it setTag:kWindowListTag];
+        [it setRepresentedObject:w];
+        if ([w isMiniaturized]) [it setState:NSControlStateValueMixed];
+        else if ([w isKeyWindow]) [it setState:NSControlStateValueOn];
+        [menu addItem:it];
+    }
+}
+
+- (void)rivtFocusWindow:(id)sender {
+    NSWindow *w = [(NSMenuItem *)sender representedObject];
+    if (!w) return;
+    if ([w isMiniaturized]) [w deminiaturize:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    [w makeKeyAndOrderFront:nil];
 }
 
 - (void)rivtNewWindow:(id)sender {
@@ -232,6 +273,7 @@ void CocoaApp::build_menu() {
                                               action:@selector(toggleFullScreen:)
                                        keyEquivalent:@"f"];
         [fs setKeyEquivalentModifierMask:(NSEventModifierFlagControl | NSEventModifierFlagCommand)];
+        [viewMenu setDelegate:delegate];
         [viewItem setSubmenu:viewMenu];
     }
 
@@ -384,7 +426,7 @@ static void close_window_and_refocus(RivtWindow *win) {
     [win close];
     if (!was_key) return;
     for (NSWindow *w in [NSApp orderedWindows]) {
-        if (w == win || ![w isKindOfClass:[RivtWindow class]]) continue;
+        if (w == win || ![w isKindOfClass:NSClassFromString(@"RivtWindow")]) continue;
         if (!((RivtWindow *)w).backend) continue;
         if (![w isVisible] || [w isMiniaturized]) continue;
         [w makeKeyAndOrderFront:nil];
