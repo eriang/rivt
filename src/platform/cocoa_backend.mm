@@ -99,7 +99,9 @@ static const NSInteger kWindowListTag = 7001;
         if ([[menu itemAtIndex:i] tag] == kWindowListTag) [menu removeItemAtIndex:i];
     NSMutableArray<NSWindow *> *wins = [NSMutableArray array];
     for (NSWindow *w in [NSApp windows])
-        if ([w isKindOfClass:NSClassFromString(@"RivtWindow")] && ![w isExcludedFromWindowsMenu])
+        // Closed windows stay in -windows (never released); skip them.
+        if ([w isKindOfClass:NSClassFromString(@"RivtWindow")] &&
+            ([w isVisible] || [w isMiniaturized]))
             [wins addObject:w];
     if ([wins count] == 0) return;
     NSMenuItem *sep = [NSMenuItem separatorItem];
