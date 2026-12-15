@@ -289,6 +289,11 @@ slow for browsers.
 - `~/.local/state/rivt/device_cert.pem` — self-signed cert
 - `~/.local/state/rivt/membership.log` — the verified device set
 - `~/.config/rivt/rendezvous` — rendezvous URL (one line)
+- `~/.config/rivt/config`: client: `key = value` lines, `#` comments.
+  Keys: `background` (local windows, default `#0f0f0f`),
+  `remote_background` (windows attached to a rivtd session, default
+  `#0a1220`, so the two are told apart at a glance), `foreground`. Colors
+  are `#rrggbb`. Read at startup.
 - `~/.config/rivt/serve-x11`: server: give new sessions an X11 display
 - `~/.config/rivt/forward-x11`: client: forward X11 (as `--forward-x11`)
 - `~/.local/share/rivt/launchers/`: client: picker launchers (see

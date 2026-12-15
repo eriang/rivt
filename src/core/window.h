@@ -124,6 +124,8 @@ public:
 
 private:
     void setup_callbacks();
+    // Window shows a rivtd session: use the remote background.
+    void apply_remote_theme();
     void recompute();
     void update_size_hints();
     void resize_font();

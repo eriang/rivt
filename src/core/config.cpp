@@ -1,6 +1,10 @@
 #include "core/config.h"
 #include <cmath>
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
 
 namespace rivt {
 
@@ -91,6 +95,10 @@ Config::Config() {
     palette[14] = 0x29B8DB; // bright cyan
     palette[15] = 0xF5F5F5; // bright white
 
+    rebuild_palette();
+}
+
+void Config::rebuild_palette() {
     // Generate 216-color cube from base16 via CIELAB interpolation
     // Map the 8 corners of the RGB cube to base colors:
     //   (0,0,0)->bg, (5,0,0)->red, (0,5,0)->green, (5,5,0)->yellow
@@ -132,6 +140,56 @@ Config::Config() {
         double t = (i + 1) / 25.0;
         palette[232 + i] = lab_to_rgb(lerp_lab(t, bg_lab, fg_lab));
     }
+}
+
+static std::string trim(const std::string &s) {
+    size_t a = s.find_first_not_of(" \t\r");
+    if (a == std::string::npos) return {};
+    size_t b = s.find_last_not_of(" \t\r");
+    return s.substr(a, b - a + 1);
+}
+
+static bool parse_color(std::string v, uint32_t &out) {
+    if (!v.empty() && v[0] == '#') v.erase(0, 1);
+    if (v.size() != 6) return false;
+    char *end = nullptr;
+    unsigned long n = strtoul(v.c_str(), &end, 16);
+    if (*end != '\0') return false;
+    out = (uint32_t)n;
+    return true;
+}
+
+Config Config::load() {
+    Config c;
+    std::string path;
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && *xdg) path = std::string(xdg) + "/rivt/config";
+    else if (home) path = std::string(home) + "/.config/rivt/config";
+    else return c;
+
+    std::ifstream f(path);
+    if (!f) return c;
+    std::string line;
+    while (std::getline(f, line)) {
+        size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == '#') continue;
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = trim(line.substr(0, eq));
+        std::string val = line.substr(eq + 1);
+        // Colors are written #rrggbb, so a comment needs whitespace before
+        // its '#', and the value is whatever precedes that.
+        val = trim(val);
+        size_t ws = val.find_first_of(" \t");
+        if (ws != std::string::npos) val.resize(ws);
+        uint32_t col;
+        if (key == "background" && parse_color(val, col)) c.bg_color = col;
+        else if (key == "remote_background" && parse_color(val, col)) c.remote_bg_color = col;
+        else if (key == "foreground" && parse_color(val, col)) c.fg_color = col;
+    }
+    c.rebuild_palette();
+    return c;
 }
 
 } // namespace rivt

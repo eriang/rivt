@@ -23,6 +23,9 @@ struct Config {
     // Colors - default dark theme
     uint32_t fg_color = 0xD4D4D4;
     uint32_t bg_color = 0x0F0F0F;
+    // Background of windows attached to a rivtd session (set apart from
+    // local terminals at a glance).
+    uint32_t remote_bg_color = 0x0A1220;
     uint32_t cursor_color = 0xAEAFAD;
     uint32_t selection_color = 0x264F78;
 
@@ -43,6 +46,15 @@ struct Config {
     int initial_rows = 24;
 
     Config();
+
+    // Defaults, then overridden by ~/.config/rivt/config
+    // ($XDG_CONFIG_HOME/rivt/config): `key = value` lines, `#` comments.
+    // Keys: background, remote_background, foreground (colors as #rrggbb).
+    static Config load();
+
+    // Derive the 216-color cube and grayscale ramp from bg_color/fg_color.
+    // Call again after changing either.
+    void rebuild_palette();
 };
 
 } // namespace rivt

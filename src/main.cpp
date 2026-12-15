@@ -184,7 +184,7 @@ int main(int argc, char *argv[]) {
 
     use_home_if_no_cwd();
 
-    Config base_config;
+    Config base_config = Config::load();
     EventLoop loop;
     std::vector<std::unique_ptr<Window>> windows;
 

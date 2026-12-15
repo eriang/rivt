@@ -291,6 +291,12 @@ bool Window::init_tmux_pty(Pane *gateway_pane) {
     return true;
 }
 
+void Window::apply_remote_theme() {
+    m_config.bg_color = m_config.remote_bg_color;
+    m_config.rebuild_palette();
+    m_needs_render = true;
+}
+
 bool Window::init_remote(const std::string &socket_path, uint32_t attach_sid,
                          bool kill_on_close) {
     m_platform = Platform::create();
@@ -323,6 +329,7 @@ bool Window::init_remote(const std::string &socket_path, uint32_t attach_sid,
     }
 
     m_remote_controller = std::make_unique<RemoteController>(*m_remote_client, *this, *m_tabs);
+    apply_remote_theme();
     m_remote_controller->on_exit = [this]() {
         request_close("remote session ended");
     };
@@ -457,6 +464,7 @@ bool Window::attach_remote(const std::string &display_name,
         return false;
     }
     m_remote_controller = std::make_unique<RemoteController>(*m_remote_client, *this, *m_tabs);
+    apply_remote_theme();
     m_remote_controller->set_peer_name(display_name);
     m_remote_controller->set_session_label(session);
     m_remote_controller->set_target_name(session);
