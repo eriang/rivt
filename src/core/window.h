@@ -195,6 +195,7 @@ private:
     std::string m_pick_name_what = "new session";  // prompt title
     std::string m_pick_command;                    // launcher's command, or ""
     bool pick_selectable(int i) const;
+    void picker_paste();
     void picker_move(int dir);
     void picker_expand();
     void picker_collapse();

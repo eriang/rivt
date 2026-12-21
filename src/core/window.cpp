@@ -223,6 +223,7 @@ void Window::setup_callbacks() {
     };
     m_platform->on_menu_zoom_pane = [this]() { toggle_zoom_pane(); };
     m_platform->on_menu_paste = [this]() {
+        if (m_picker_active) { picker_paste(); return; }
         paste_into(m_tabs ? m_tabs->focused_pane() : nullptr, false);
     };
 
@@ -643,8 +644,41 @@ void Window::picker_paint() {
     m_needs_render = true;
 }
 
+// Paste into the picker: the session name being typed, else the filter.
+// First line only, control characters dropped.
+void Window::picker_paste() {
+    m_platform->request_clipboard(false, [this](const std::string &clip) {
+        if (!m_picker_active) return;
+        std::string text;
+        for (unsigned char c : clip) {
+            if (c == '\n' || c == '\r') break;
+            if (c >= 0x20 && c != 0x7f) text += (char)c;
+        }
+        if (text.empty()) return;
+        if (m_pick_naming) {
+            size_t room = m_pick_name.size() < 64 ? 64 - m_pick_name.size() : 0;
+            if (text.size() > room) {
+                // Don't cut a UTF-8 character in half.
+                while (room > 0 && ((unsigned char)text[room] & 0xC0) == 0x80) room--;
+                text.resize(room);
+            }
+            m_pick_name += text;
+            picker_paint();
+        } else {
+            m_pick_filter += text;
+            picker_rebuild();
+            picker_paint();
+        }
+    });
+}
+
 void Window::picker_key(const KeyEvent &key) {
     bool ctrl = key.mods & KeyMod::Ctrl;
+    if (ctrl && (key.mods & KeyMod::Shift) &&
+        (key.keysym == XKB_KEY_V || key.keysym == XKB_KEY_v)) {
+        picker_paste();
+        return;
+    }
     if (m_pick_naming) {
         if (key.keysym == XKB_KEY_Escape) { m_pick_naming = false; picker_paint(); return; }
         if (key.keysym == XKB_KEY_Return) {
