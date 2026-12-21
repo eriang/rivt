@@ -9,6 +9,7 @@
 //   # ~/.local/share/rivt/launchers/claude
 //   name = new claude
 //   command = cd ws; mkdir -p "$RIVT_SESSION"; cd "$RIVT_SESSION"; claude
+//   list = cd $HOME/ws; find * -maxdepth 0 -type d      (optional)
 //
 // The command runs on the remote side like `rivt -c`, with RIVT_SESSION
 // set to the session name entered in the picker.
@@ -17,6 +18,11 @@ namespace rivt {
 struct Launcher {
     std::string name;     // row label, after "+ "
     std::string command;  // run through the login shell, as `rivt -c`
+    // Optional: a command run on the device (login shell, in $HOME) when
+    // the launcher is picked; each line of its output is offered as a
+    // session name to choose, next to typing a new one. E.g.
+    //   list = cd $HOME/ws; find * -maxdepth 0 -type d
+    std::string list;
 };
 
 // $XDG_DATA_HOME/rivt/launchers, else ~/.local/share/rivt/launchers.

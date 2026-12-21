@@ -35,6 +35,7 @@ bool parse_launcher(const std::string &text, const std::string &fallback_name,
         std::string key = trim(t.substr(0, eq)), value = trim(t.substr(eq + 1));
         if (key == "name") l.name = value;
         else if (key == "command") l.command = value;
+        else if (key == "list") l.list = value;
     }
     if (l.command.empty()) return false;
     if (l.name.empty()) l.name = fallback_name;

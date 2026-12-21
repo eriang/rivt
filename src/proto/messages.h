@@ -62,6 +62,10 @@ enum class MsgType : uint16_t {
                           //   the pane fills its window, the window's other
                           //   panes keep their sizes but are hidden;
                           //   LayoutUpdate broadcasts it. CAP_ZOOM.
+    RunList = 19,         // str command: run it on the daemon's machine (login
+                          //   shell, in $HOME, 10 s limit, stdin closed) and
+                          //   answer with ListResult. CAP_LIST. Same trust
+                          //   as CreateSession's command: a paired client.
     Ping = 14,            // - ; no reply. Exists to elicit a QUIC ACK
                           //   datagram: the client's link watchdog sends
                           //   it after wake / network change to verify
@@ -96,6 +100,8 @@ enum class MsgType : uint16_t {
     WindowAdded = 75,    // u32 session_id, u32 window_id
     WindowClosed = 76,   // u32 session_id, u32 window_id
     UploadDone = 77,     // u32 upload_id, str path ("" on failure), str error
+    ListResult = 78,     // u8 ok, str text: RunList's stdout (first 64 KiB)
+                         //   when ok, else the reason
 
     // SSH agent forwarding: connections to the session's SSH_AUTH_SOCK
     // on the daemon become streams bridged to the attached client's
@@ -112,6 +118,8 @@ enum class MsgType : uint16_t {
 constexpr uint32_t CAP_UPLOAD = 1u << 0;   // UploadChunk / UploadDone
 constexpr uint32_t CAP_COMMAND = 1u << 1;  // CreateSession command field
 constexpr uint32_t CAP_ZOOM = 1u << 2;     // ZoomPane, LayoutUpdate zoomed id
+constexpr uint32_t CAP_LIST = 1u << 3;     // RunList / ListResult
+constexpr size_t LIST_MAX = 64 << 10;      // RunList output cap
 
 // Hello capability bits: what the client offers the daemon.
 constexpr uint32_t CCAP_X11 = 1u << 0;     // accepts x11 forward channels

@@ -25,6 +25,10 @@ int main() {
     CHECK(parse_launcher("command = FOO=1 make\n", "build", l));
     CHECK(l.command == "FOO=1 make");
     CHECK(l.name == "build");  // no name: the file name
+    CHECK(l.list.empty());
+    // list: a command of its own; its `;` and `*` stay as written.
+    CHECK(parse_launcher("command = claude\nlist = cd $HOME/ws; find * -maxdepth 0 -type d\n", "w", l));
+    CHECK(l.list == "cd $HOME/ws; find * -maxdepth 0 -type d");
     CHECK(!parse_launcher("name = nothing to run\n", "x", l));
     CHECK(!parse_launcher("", "x", l));
 

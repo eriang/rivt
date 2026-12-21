@@ -224,6 +224,18 @@ session with the command running, as `-c` would. Files are read each
 time the list is drawn, in file-name order; files starting with `.` or
 ending in `~` are skipped, and `name` defaults to the file name.
 
+A launcher can also have a `list` line, a command that runs on the device
+(login shell, in `$HOME`, 10 s limit) when the launcher is picked:
+```
+list = cd $HOME/ws; find * -maxdepth 0 -type d
+```
+Each line it prints becomes a name to choose under the name prompt, next
+to typing a new one. Up/Down (Ctrl+P/N) pick from the list, which narrows
+as you type; with nothing highlighted, Enter uses what you typed. Picking a
+name that already exists in `~/ws` resumes it with the example above. Needs
+a rivtd that offers lists; an older one shows a note and the prompt works
+as before.
+
 ### Client admin
 ```
 rivt pair              # mint a code to add another device

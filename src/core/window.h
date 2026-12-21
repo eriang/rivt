@@ -180,6 +180,7 @@ private:
         uint32_t session_id = 0; // Session rows
         std::string session_name = {};  // Session rows (for the window title)
         std::string command = {};       // Launch rows
+        std::string list = {};          // Launch rows: see Launcher::list
     };
     // Session list of the expanded device, fetched lazily.
     enum class SessState { Idle, Loading, Ready, Failed };
@@ -194,6 +195,19 @@ private:
     std::string m_pick_name_dev;
     std::string m_pick_name_what = "new session";  // prompt title
     std::string m_pick_command;                    // launcher's command, or ""
+    // A launcher with `list`: the device's answer, offered as names under
+    // the name prompt. Fetched over a short-lived connection of its own.
+    enum class ListState { None, Loading, Ready, Failed };
+    ListState m_list_state = ListState::None;
+    std::vector<std::string> m_list_items;
+    std::string m_list_error;
+    int m_list_sel = -1;                           // index into the filtered list, -1 = typed name
+    std::unique_ptr<RemoteClient> m_list_client;
+    // How to reach the expanded device, kept from picker_query_sessions.
+    std::string m_q_device, m_q_sig, m_q_rdv;
+    std::vector<net::Candidate> m_q_cands;
+    void picker_fetch_list(const std::string &command);
+    std::vector<std::string> picker_list_matches() const;
     bool pick_selectable(int i) const;
     void picker_paste();
     void picker_move(int dir);

@@ -75,6 +75,9 @@ public:
     void suspend_probes() { disarm_ack_probe(); }
     void verify_link();
     void list_sessions();
+    // Run a command on the daemon's machine; on_list_result gets its
+    // output. Requires CAP_LIST.
+    void run_list(const std::string &command);
     void create_session(const std::string &name, const std::string &cwd, int cols, int rows,
                         const std::string &command = "");
     // Attach; when we hold anchored output offsets for the session's
@@ -111,6 +114,7 @@ public:
     // (same rule as TmuxClient).
     std::function<void()> on_hello_ok;
     std::function<void(const std::vector<RemoteSessionInfo> &)> on_session_list;
+    std::function<void(bool ok, const std::string &text)> on_list_result;
     std::function<void(uint32_t sid, uint32_t pane_id, const std::string &error)> on_session_created;
     std::function<void(uint32_t sid)> on_attach_ok;
     std::function<void(uint32_t sid, uint32_t wid)> on_window_added;

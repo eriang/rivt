@@ -686,6 +686,12 @@ void RemoteClient::dispatch_control(uint16_t type, const uint8_t *data, size_t l
         if (r.ok && on_session_list) on_session_list(list);
         break;
     }
+    case MsgType::ListResult: {
+        bool ok = r.u8() != 0;
+        std::string text = r.str();
+        if (r.ok && on_list_result) on_list_result(ok, text);
+        break;
+    }
     case MsgType::SessionCreated: {
         uint32_t sid = r.u32(), pane = r.u32();
         std::string err = r.str();
@@ -1139,6 +1145,12 @@ void RemoteClient::hello() {
 
 void RemoteClient::list_sessions() {
     send_control((uint16_t)MsgType::ListSessions, {});
+}
+
+void RemoteClient::run_list(const std::string &command) {
+    proto::Writer w;
+    w.str(command);
+    send_control((uint16_t)MsgType::RunList, w);
 }
 
 void RemoteClient::create_session(const std::string &name, const std::string &cwd,

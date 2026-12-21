@@ -730,6 +730,122 @@ private:
         m_sweep_clients = true;
     }
 
+    // ---------------- RunList: command output for the picker ----------------
+
+    struct ListJob {
+        Client *client;
+        pid_t pid;
+        std::string out;
+        int timer = -1;
+    };
+    std::map<int, ListJob> m_list_jobs;  // by the pipe's read fd
+
+    void send_list_result(Client *c, bool ok, const std::string &text) {
+        proto::Writer w;
+        w.u8(ok ? 1 : 0);
+        w.str(text);
+        send_control(c, MsgType::ListResult, w);
+    }
+
+    void start_list(Client *c, const std::string &cmd) {
+        if (cmd.empty() || m_list_jobs.size() >= 8) {
+            send_list_result(c, false, cmd.empty() ? "no command" : "too many lists running");
+            return;
+        }
+        int p[2];
+        if (pipe2(p, O_CLOEXEC) != 0) {
+            send_list_result(c, false, "pipe failed");
+            return;
+        }
+        pid_t pid = fork();
+        if (pid < 0) {
+            ::close(p[0]);
+            ::close(p[1]);
+            send_list_result(c, false, "fork failed");
+            return;
+        }
+        if (pid == 0) {
+            // Child: stdout is the pipe; a login shell so the profile sets
+            // PATH, as for `rivt -c`. Signals and the blocked mask are
+            // reset (rivtd blocks some for its signalfd).
+            dup2(p[1], 1);
+            int nul = open("/dev/null", O_RDWR);
+            if (nul >= 0) { dup2(nul, 0); dup2(nul, 2); }
+            signal(SIGCHLD, SIG_DFL);
+            signal(SIGPIPE, SIG_DFL);
+            signal(SIGTERM, SIG_DFL);
+            signal(SIGINT, SIG_DFL);
+            sigset_t none;
+            sigemptyset(&none);
+            sigprocmask(SIG_SETMASK, &none, nullptr);
+            const char *home = getenv("HOME");
+            if (home && chdir(home) != 0) { /* stay where we are */ }
+            std::string sh = "/bin/sh";
+            if (const char *s = getenv("SHELL"); s && *s) sh = s;
+            else if (struct passwd *pw = getpwuid(getuid()); pw && pw->pw_shell && *pw->pw_shell)
+                sh = pw->pw_shell;
+            std::string login = "-" + sh.substr(sh.rfind('/') + 1);
+            unsetenv("RIVT_SESSION");
+            execlp(sh.c_str(), login.c_str(), "-c", cmd.c_str(), nullptr);
+            _exit(127);
+        }
+        ::close(p[1]);
+        int fd = p[0];
+        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+        ListJob job{c, pid, {}, -1};
+        job.timer = m_loop.add_timer(10000, [this, fd]() { finish_list(fd, false, "timed out"); },
+                                     false);
+        m_list_jobs[fd] = std::move(job);
+        m_loop.add_fd(fd, [this, fd](uint32_t) { list_readable(fd); });
+    }
+
+    void list_readable(int fd) {
+        auto it = m_list_jobs.find(fd);
+        if (it == m_list_jobs.end()) return;
+        char buf[4096];
+        for (;;) {
+            ssize_t n = read(fd, buf, sizeof buf);
+            if (n > 0) {
+                // Keep draining past the cap so the child never blocks.
+                if (it->second.out.size() < proto::LIST_MAX)
+                    it->second.out.append(buf, std::min((size_t)n,
+                                          proto::LIST_MAX - it->second.out.size()));
+                continue;
+            }
+            if (n == 0) { finish_list(fd, true, {}); return; }
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+            finish_list(fd, false, "read failed");
+            return;
+        }
+    }
+
+    // Done (EOF, error or timeout): answer the client if it is still here.
+    void finish_list(int fd, bool ok, const std::string &why) {
+        auto it = m_list_jobs.find(fd);
+        if (it == m_list_jobs.end()) return;
+        ListJob job = std::move(it->second);
+        m_list_jobs.erase(it);
+        m_loop.remove_fd(fd);
+        ::close(fd);
+        if (job.timer >= 0) m_loop.remove_timer(job.timer);
+        if (!ok) kill(job.pid, SIGKILL);  // the SIGCHLD handler reaps it
+        if (job.client && !job.client->dead)
+            send_list_result(job.client, ok, ok ? job.out : why);
+    }
+
+    // A client went away: its pending lists have nobody to answer.
+    void drop_lists_of(Client *c) {
+        for (auto it = m_list_jobs.begin(); it != m_list_jobs.end();) {
+            if (it->second.client != c) { ++it; continue; }
+            m_loop.remove_fd(it->first);
+            ::close(it->first);
+            if (it->second.timer >= 0) m_loop.remove_timer(it->second.timer);
+            kill(it->second.pid, SIGKILL);
+            it = m_list_jobs.erase(it);
+        }
+    }
+
     // ---------------- control handling ----------------
 
     void handle_control(Client *c, MsgType t, const uint8_t *data, size_t len) {
@@ -759,7 +875,8 @@ private:
             // within one daemon lifetime; a client that reconnects to a
             // restarted daemon must snapshot, never resume.
             w.u32(m_epoch);
-            w.u32(proto::CAP_UPLOAD | proto::CAP_COMMAND | proto::CAP_ZOOM);
+            w.u32(proto::CAP_UPLOAD | proto::CAP_COMMAND | proto::CAP_ZOOM |
+                  proto::CAP_LIST);
             send_control(c, MsgType::HelloOk, w);
             return;
         }
@@ -957,6 +1074,12 @@ private:
                 if (changed) relayout(s, win);
                 break;
             }
+            break;
+        }
+        case MsgType::RunList: {
+            std::string cmd = r.str();
+            if (!r.ok) return;
+            start_list(c, cmd);
             break;
         }
         case MsgType::ZoomPane: {
@@ -1711,6 +1834,7 @@ private:
                             ::close(f.fd);
                         }
                     c->fwds.clear();
+                    drop_lists_of(c.get());
                     for (auto it = m_agent_streams.begin(); it != m_agent_streams.end();) {
                         if (it->second.client == c.get()) {
                             m_loop.remove_fd(it->second.fd);

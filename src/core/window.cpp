@@ -1,4 +1,5 @@
 #include "core/window.h"
+#include "proto/messages.h"
 #include "core/event_loop.h"
 #include "core/debug.h"
 #include "core/util.h"
@@ -580,7 +581,7 @@ void Window::picker_rebuild() {
             // Read on every rebuild: editing a launcher file shows up at once.
             for (const auto &l : load_launchers(launchers_dir()))
                 m_pick_entries.push_back({"+ " + l.name, PickKind::Launch, d.name, 0, l.name,
-                                          l.command});
+                                          l.command, l.list});
             break;
         }
     }
@@ -596,7 +597,27 @@ void Window::picker_paint() {
         o += "  \033[1mrivt\033[0m  \033[2m\u2014 " + m_pick_name_what + " on " +
              m_pick_name_dev + "\033[0m\r\n\r\n";
         o += "  name: " + m_pick_name + "\033[7m \033[0m\r\n\r\n";
-        o += "  \033[2menter create (empty = session-N) \u00b7 esc back\033[0m";
+        if (m_list_state == ListState::Loading) {
+            o += "  \033[2mfetching list...\033[0m\r\n\r\n";
+        } else if (m_list_state == ListState::Failed) {
+            o += "  \033[2m" + m_list_error + "\033[0m\r\n\r\n";
+        } else if (m_list_state == ListState::Ready) {
+            auto shown = picker_list_matches();
+            if (shown.empty()) o += "  \033[2m(nothing matches)\033[0m\r\n\r\n";
+            // Scroll so the selection stays on screen.
+            const int rows = 12;
+            int first = m_list_sel >= rows ? m_list_sel - rows + 1 : 0;
+            for (int i = first; i < (int)shown.size() && i < first + rows; i++) {
+                std::string text = "    " + shown[i];
+                std::string pad(text.size() < 30 ? 30 - text.size() : 0, ' ');
+                if (i == m_list_sel) o += "  \033[7m" + text + pad + "\033[0m\r\n";
+                else o += "  " + text + "\r\n";
+            }
+            if (!shown.empty()) o += "\r\n";
+        }
+        o += m_list_state == ListState::Ready
+            ? "  \033[2menter create/pick (empty = session-N) \u00b7 \u2191\u2193 choose \u00b7 esc back\033[0m"
+            : "  \033[2menter create (empty = session-N) \u00b7 esc back\033[0m";
         m_picker_pane->feed_data(o.data(), o.size());
         m_needs_render = true;
         return;
@@ -644,6 +665,93 @@ void Window::picker_paint() {
     m_needs_render = true;
 }
 
+// The fetched list, narrowed to what the typed name is part of.
+std::vector<std::string> Window::picker_list_matches() const {
+    std::vector<std::string> out;
+    for (const auto &s : m_list_items)
+        if (m_pick_name.empty() || s.find(m_pick_name) != std::string::npos)
+            out.push_back(s);
+    return out;
+}
+
+// Ask the device to run a launcher's `list` command. Own connection: the
+// session-list one is closed by now, and this needs nothing from it.
+void Window::picker_fetch_list(const std::string &command) {
+    m_list_client.reset();
+    m_list_items.clear();
+    m_list_error.clear();
+    m_list_sel = -1;
+    if (command.empty()) { m_list_state = ListState::None; return; }
+    if (m_q_device != m_pick_name_dev || m_q_cands.empty()) {
+        m_list_state = ListState::Failed;
+        m_list_error = "can't reach " + m_pick_name_dev + " for the list";
+        return;
+    }
+    m_list_state = ListState::Loading;
+    auto client = std::make_unique<RemoteClient>(m_loop);
+    RemoteClient *c = client.get();
+    std::string dev = m_pick_name_dev;
+    c->on_hello_ok = [this, c, command]() {
+        if (!(c->daemon_caps() & proto::CAP_LIST)) {
+            c->close();
+            m_list_state = ListState::Failed;
+            m_list_error = "this rivtd is too old for lists (upgrade it)";
+            picker_paint();
+            return;
+        }
+        c->run_list(command);
+    };
+    c->on_list_result = [this, c, dev](bool ok, const std::string &text) {
+        // Inside c's read callback: close() only; the object is dropped
+        // later from a key handler or picker_stop().
+        c->close();
+        if (!m_picker_active || !m_pick_naming || dev != m_pick_name_dev) return;
+        if (!ok) {
+            m_list_state = ListState::Failed;
+            m_list_error = "list failed: " + text;
+        } else {
+            m_list_items.clear();
+            size_t pos = 0;
+            while (pos <= text.size() && m_list_items.size() < 500) {
+                size_t nl = text.find('\n', pos);
+                std::string line = text.substr(pos, nl == std::string::npos ? nl : nl - pos);
+                while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+                size_t a = line.find_first_not_of(' ');
+                line = a == std::string::npos ? std::string() : line.substr(a);
+                // A session name is one line of printable text.
+                bool clean = !line.empty() && line.size() <= 64;
+                for (unsigned char ch : line) if (ch < 0x20 || ch == 0x7f) clean = false;
+                if (clean) m_list_items.push_back(line);
+                if (nl == std::string::npos) break;
+                pos = nl + 1;
+            }
+            std::sort(m_list_items.begin(), m_list_items.end());
+            m_list_items.erase(std::unique(m_list_items.begin(), m_list_items.end()),
+                               m_list_items.end());
+            m_list_state = ListState::Ready;
+        }
+        picker_paint();
+    };
+    c->on_disconnect = [this, dev]() {
+        if (m_list_state == ListState::Loading && dev == m_pick_name_dev) {
+            m_list_state = ListState::Failed;
+            m_list_error = "can't reach " + dev + " for the list";
+            picker_paint();
+        }
+    };
+    m_list_client = std::move(client);
+    RemoteEndpoint ep;
+    ep.candidates = m_q_cands;
+    ep.peer_sig_id = m_q_sig;
+    ep.rendezvous = m_q_rdv;
+    if (!c->connect(ep, false)) {
+        m_list_state = ListState::Failed;
+        m_list_error = "can't reach " + dev + " for the list";
+        return;
+    }
+    c->hello();
+}
+
 // Paste into the picker: the session name being typed, else the filter.
 // First line only, control characters dropped.
 void Window::picker_paste() {
@@ -663,6 +771,7 @@ void Window::picker_paste() {
                 text.resize(room);
             }
             m_pick_name += text;
+            m_list_sel = -1;
             picker_paint();
         } else {
             m_pick_filter += text;
@@ -680,8 +789,30 @@ void Window::picker_key(const KeyEvent &key) {
         return;
     }
     if (m_pick_naming) {
-        if (key.keysym == XKB_KEY_Escape) { m_pick_naming = false; picker_paint(); return; }
+        if (key.keysym == XKB_KEY_Escape) {
+            m_pick_naming = false;
+            m_list_client.reset();
+            m_list_state = ListState::None;
+            picker_paint();
+            return;
+        }
+        // Choose from the fetched list (Up/Down, Ctrl-P/N); no selection
+        // means the typed name.
+        if (m_list_state == ListState::Ready) {
+            int dir = (key.keysym == XKB_KEY_Up || (ctrl && (key.keysym == XKB_KEY_p || key.keysym == XKB_KEY_P))) ? -1
+                    : (key.keysym == XKB_KEY_Down || (ctrl && (key.keysym == XKB_KEY_n || key.keysym == XKB_KEY_N))) ? 1 : 0;
+            if (dir) {
+                int n = (int)picker_list_matches().size();
+                m_list_sel = std::clamp(m_list_sel + dir, -1, n - 1);
+                picker_paint();
+                return;
+            }
+        }
         if (key.keysym == XKB_KEY_Return) {
+            if (m_list_state == ListState::Ready && m_list_sel >= 0) {
+                auto shown = picker_list_matches();
+                if (m_list_sel < (int)shown.size()) m_pick_name = shown[m_list_sel];
+            }
             // Empty name: the daemon calls the session session-<id>.
             std::string dev = m_pick_name_dev, name = m_pick_name, cmd = m_pick_command;
             m_pick_naming = false;
@@ -695,12 +826,14 @@ void Window::picker_key(const KeyEvent &key) {
             while (!m_pick_name.empty() && ((unsigned char)m_pick_name.back() & 0xC0) == 0x80)
                 m_pick_name.pop_back();
             if (!m_pick_name.empty()) m_pick_name.pop_back();
+            m_list_sel = -1;
             picker_paint();
             return;
         }
         if (!ctrl && !key.text.empty() && (unsigned char)key.text[0] >= 0x20 &&
             key.text[0] != 0x7f && m_pick_name.size() < 64) {
             m_pick_name += key.text;
+            m_list_sel = -1;
             picker_paint();
         }
         return;
@@ -811,6 +944,10 @@ void Window::picker_query_sessions(const std::string &device,
     if (!m_picker_active || device != m_pick_expanded ||
         m_sess_state != SessState::Loading)
         return;  // collapsed or moved on while the lookup was pending
+    m_q_device = device;
+    m_q_cands = candidates;
+    m_q_sig = peer_sig_id;
+    m_q_rdv = rendezvous;
     auto client = std::make_unique<RemoteClient>(m_loop);
     RemoteClient *c = client.get();
     c->on_hello_ok = [c]() { c->list_sessions(); };
@@ -853,6 +990,7 @@ void Window::picker_refresh_roster() {
 void Window::picker_stop() {
     m_picker_active = false;
     m_sess_client.reset();
+    m_list_client.reset();
     if (m_picker_refresh_timer >= 0) {
         m_loop.remove_timer(m_picker_refresh_timer);
         m_picker_refresh_timer = -1;
@@ -869,6 +1007,7 @@ void Window::picker_select() {
         m_pick_name_dev = e.name;
         m_pick_name_what = e.kind == PickKind::Launch ? e.session_name : "new session";
         m_pick_command = e.command;
+        picker_fetch_list(e.kind == PickKind::Launch ? e.list : std::string());
         picker_paint();
         return;
     }
