@@ -98,6 +98,7 @@ private:
                       const std::vector<RemotePaneGeom> &panes);
     void drop_window(uint32_t wid);  // tear down a window's tab + panes
     uint32_t focused_pane_id() const;
+    Tab *m_focus_new_in = nullptr;  // tab awaiting the pane we just split
     void request_scrollback(uint32_t pane_id);
     void reposition_for_tab_bar();
     void refresh_status();

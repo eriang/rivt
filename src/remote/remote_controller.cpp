@@ -402,6 +402,7 @@ void RemoteController::apply_layout(uint32_t wid, int cols, int rows,
             p = create_remote_pane(tab, g.id, g.cols, g.rows);
             if (!p) continue;
             m_pane_map[g.id].wid = wid;
+            if (m_focus_new_in == tab) tab->focused_pane = p;
         } else {
             p = it->second.pane;
         }
@@ -414,6 +415,8 @@ void RemoteController::apply_layout(uint32_t wid, int cols, int rows,
         p->rect = {m_content_x + g.x * m_cell_w, m_content_y + g.y * m_cell_h,
                    g.cols * m_cell_w, g.rows * m_cell_h};
     }
+
+    if (m_focus_new_in == tab) m_focus_new_in = nullptr;
 
     // Zoomed by someone: focus goes to the pane that is showing.
     if (tab->focused_pane && tab->focused_pane->hidden) {
@@ -478,7 +481,13 @@ bool RemoteController::request_close_tab(Tab *tab) {
 
 void RemoteController::split(bool horizontal) {
     uint32_t id = focused_pane_id();
-    if (id) m_client.split(id, horizontal);
+    if (!id) return;
+    // The daemon creates the pane; focus it when it shows up.
+    Tab *tab = m_tabs.active_tab();
+    m_focus_new_in = nullptr;
+    for (auto &w : m_windows)
+        if (w.second == tab) m_focus_new_in = tab;
+    m_client.split(id, horizontal);
 }
 
 void RemoteController::close_focused_pane() {
