@@ -87,6 +87,8 @@ static std::string prompt_line(const char *msg) {
 }
 
 static std::string device_name() {
+    // iOS: the host name is always "localhost", so the app sets this.
+    if (const char *n = getenv("RIVT_DEVICE_NAME"); n && *n) return n;
     char host[256] = "rivt";
     gethostname(host, sizeof host - 1);
     std::string n = host;

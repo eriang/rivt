@@ -88,6 +88,9 @@ RemoteController::RemoteController(RemoteClient &client, Window &window, TabMana
         m_session_id = sid;
         m_active = true;
         m_sent_cols = m_sent_rows = 0;  // new attach: size not negotiated yet
+        // A window normally adopts the session's grid (apply_layout). One
+        // that can't change size asks for its own instead.
+        if (m_window.platform()->fixed_size()) claim_grid();
         if (m_reconnecting) {
             rivt::logmsg("rivt: re-attached to session %u (%s)\n", sid,
                          m_client.transport().c_str());

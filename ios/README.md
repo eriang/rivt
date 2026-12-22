@@ -1,0 +1,58 @@
+# rivt for iOS (prototype)
+
+An iPad/iPhone client for sessions on a `rivtd`. There is no local terminal:
+iOS apps can't start programs.
+
+## Build and run
+
+Needs Xcode with an iOS simulator runtime (`xcodebuild -downloadPlatform iOS`),
+CMake and Ninja.
+
+```bash
+ios/build.sh                  # first run also builds OpenSSL, FreeType, HarfBuzz
+ios/build.sh run              # build, install and start in the simulator
+ios/build.sh run --connect devbox --session work --debug
+```
+
+Everything lands in `build-ios/`. The scripts use `/Applications/Xcode.app`
+when `xcode-select` points at the command line tools.
+
+## Pairing
+
+Run `rivt pair` on a paired machine, choose *Pair with a Code* in the app,
+enter the code and approve on the machine. The app is then a member of your
+device set like any other device.
+
+## How it fits together
+
+| File | What |
+|---|---|
+| `app.mm` | main loop, lifecycle, device and session lists, terminal screen, key bar |
+| `../src/platform/ios_backend.*` | `Platform` backend: OpenGL ES view, keyboard, touch |
+| `../src/pty/pty_none.cpp` | `Pty` that never spawns |
+| `build-deps.sh` | static OpenSSL, FreeType and HarfBuzz |
+
+- UIKit owns the main loop. A display link calls `EventLoop::poll()` and
+  renders; a dispatch source on the kqueue fd handles network data between
+  frames.
+- `Platform::fixed_size()` is true: the grid follows the screen. The app asks
+  for its own size when it attaches and on every key or touch, so the session
+  takes the size of the client used last.
+- Going to the background counts as sleep and coming back as wake, so the
+  desktop's reconnect code applies.
+
+## Touch and keys
+
+Tap focuses a pane and opens the keyboard, drag scrolls, hold and drag selects
+(and copies), pinch changes the text size. The key bar has what the on-screen
+keyboard lacks; *ctrl* and *alt* apply to the next key. With a hardware
+keyboard the macOS Cmd shortcuts work.
+
+## Not done yet
+
+- Real devices: needs a signing team, and `build-deps.sh iphoneos`.
+- No SSH agent to forward, no X11.
+- Marked text (Japanese, Chinese and similar input methods).
+- Scrolling has no momentum; Cmd-click on links does nothing.
+- Emoji and other double-width characters get one cell, so neighbours overlap.
+  That is shared code: no rivt client handles them yet.

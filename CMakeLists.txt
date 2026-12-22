@@ -20,6 +20,23 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(PkgConfig REQUIRED)
 
+# iOS client (configure with ios/build.sh): static libraries from
+# ios/build-deps.sh instead of the Mac's, which pkg-config would find.
+if(IOS)
+    set(RIVT_IOS_DEPS "" CACHE PATH "Output directory of ios/build-deps.sh")
+    if(NOT EXISTS "${RIVT_IOS_DEPS}/lib/libssl.a")
+        message(FATAL_ERROR "Set RIVT_IOS_DEPS to the output of ios/build-deps.sh")
+    endif()
+    set(ENV{PKG_CONFIG_LIBDIR} "${RIVT_IOS_DEPS}/none")
+    set(OPENSSL_ROOT_DIR "${RIVT_IOS_DEPS}" CACHE PATH "" FORCE)
+    set(OPENSSL_INCLUDE_DIR "${RIVT_IOS_DEPS}/include" CACHE PATH "" FORCE)
+    set(OPENSSL_SSL_LIBRARY "${RIVT_IOS_DEPS}/lib/libssl.a" CACHE FILEPATH "" FORCE)
+    set(OPENSSL_CRYPTO_LIBRARY "${RIVT_IOS_DEPS}/lib/libcrypto.a" CACHE FILEPATH "" FORCE)
+    set(WITH_DTRACE OFF CACHE BOOL "" FORCE)
+    # Default ON for iOS; picoquic's tools have no bundle install rules.
+    set(CMAKE_MACOSX_BUNDLE OFF)
+endif()
+
 # The UI needs freetype/xcb/GL; headless machines get rivtd only.
 # Autodetected: if freetype2 is absent, the UI is skipped. Force with
 # -DRIVT_UI=ON/OFF.
@@ -76,10 +93,20 @@ set_source_files_properties(src/terminal/image_store.cpp PROPERTIES
     COMPILE_OPTIONS "-Wno-unused-function")
 
 if(RIVT_UI)
-pkg_check_modules(FREETYPE REQUIRED freetype2)
-pkg_check_modules(HARFBUZZ REQUIRED harfbuzz)
+if(IOS)
+    set(FREETYPE_INCLUDE_DIRS "${RIVT_IOS_DEPS}/include/freetype2")
+    set(HARFBUZZ_INCLUDE_DIRS "${RIVT_IOS_DEPS}/include/harfbuzz")
+    # HarfBuzz uses FreeType: keep this order.
+    set(HARFBUZZ_LIBRARIES "${RIVT_IOS_DEPS}/lib/libharfbuzz.a"
+                           "${RIVT_IOS_DEPS}/lib/libfreetype.a")
+else()
+    pkg_check_modules(FREETYPE REQUIRED freetype2)
+    pkg_check_modules(HARFBUZZ REQUIRED harfbuzz)
+endif()
 
-if(APPLE)
+if(IOS)
+    enable_language(OBJCXX)
+elseif(APPLE)
     enable_language(OBJCXX)
 
     find_library(COCOA_FRAMEWORK     Cocoa)
@@ -142,7 +169,16 @@ set(RIVT_SOURCES
     src/net/x11.cpp
 )
 
-if(APPLE)
+if(IOS)
+    # No shell on iOS, and the app has a main() of its own.
+    list(REMOVE_ITEM RIVT_SOURCES src/main.cpp src/pty/pty.cpp)
+    list(APPEND RIVT_SOURCES
+        ios/app.mm
+        src/core/event_loop_kqueue.mm
+        src/platform/ios_backend.mm
+        src/pty/pty_none.cpp
+    )
+elseif(APPLE)
     list(APPEND RIVT_SOURCES
         src/core/event_loop_kqueue.mm
         src/platform/cocoa_backend.mm
@@ -164,7 +200,15 @@ target_include_directories(rivt PRIVATE
     ${HARFBUZZ_INCLUDE_DIRS}
 )
 
-if(APPLE)
+if(IOS)
+    target_compile_definitions(rivt PRIVATE GLES_SILENCE_DEPRECATION)
+    set_source_files_properties(
+        ios/app.mm
+        src/core/event_loop_kqueue.mm
+        src/platform/ios_backend.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc"
+    )
+elseif(APPLE)
     target_compile_definitions(rivt PRIVATE GL_SILENCE_DEPRECATION)
     set_source_files_properties(
         src/core/event_loop_kqueue.mm
@@ -200,7 +244,17 @@ target_link_directories(rivt PRIVATE
     ${HARFBUZZ_LIBRARY_DIRS}
 )
 
-if(APPLE)
+if(IOS)
+    target_link_libraries(rivt PRIVATE
+        "-framework UIKit"
+        "-framework Foundation"
+        "-framework QuartzCore"
+        "-framework OpenGLES"
+        "-framework CoreText"
+        "-framework CoreGraphics"
+        "-framework Network"
+    )
+elseif(APPLE)
     target_link_libraries(rivt PRIVATE
         ${COCOA_FRAMEWORK}
         ${QUARTZCORE_FRAMEWORK}
@@ -240,6 +294,22 @@ if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     target_compile_options(rivt PRIVATE -O2 -g -fno-omit-frame-pointer)
 endif()
 endif() # RIVT_UI
+
+if(IOS)
+    # OpenSSL has no system certificates to use on iOS.
+    set(_ca "${RIVT_IOS_DEPS}/cacert.pem")
+    target_sources(rivt PRIVATE "${_ca}")
+    set_source_files_properties("${_ca}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+    set_target_properties(rivt PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ios/Info.plist.in"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.rivt.terminal"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    )
+    # The rest is desktop only: install rules, tests, rivtd.
+    return()
+endif()
 
 if(RIVT_UI AND APPLE)
     # rivt.icns is checked in; regenerate from rivt.svg with data/make-icns.sh.

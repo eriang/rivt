@@ -5,6 +5,8 @@
 
 #ifdef __APPLE__
 #include <CoreText/CoreText.h>
+#include <TargetConditionals.h>
+#include <unistd.h>
 #include <CoreFoundation/CoreFoundation.h>
 #endif
 
@@ -281,6 +283,17 @@ std::string Font::find_font_for_codepoint(uint32_t codepoint) {
     }
     if (base) CFRelease(base);
     CFRelease(cf_str);
+#if TARGET_OS_IPHONE
+    // Some simulator runtimes register an emoji font file they don't have,
+    // and only ship this variant of it.
+    const std::string emoji = "/Core/AppleColorEmoji.ttc";
+    if (path.size() > emoji.size() && access(path.c_str(), R_OK) != 0 &&
+        path.compare(path.size() - emoji.size(), emoji.size(), emoji) == 0) {
+        std::string alt = path.substr(0, path.size() - emoji.size()) +
+                          "/CoreAddition/AppleColorEmoji-160px.ttc";
+        if (access(alt.c_str(), R_OK) == 0) path = alt;
+    }
+#endif
     return path;
 }
 

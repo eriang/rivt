@@ -11,9 +11,7 @@
 
 namespace rivt {
 
-static const char *glyph_vertex_src = R"(
-#version 330 core
-layout(location = 0) in vec2 aPos;
+static const char *glyph_vertex_src = RIVT_GLSL_HEADER R"(layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoord;
 layout(location = 2) in vec4 aColor;
 layout(location = 3) in float aType;
@@ -32,9 +30,7 @@ void main() {
 }
 )";
 
-static const char *glyph_fragment_src = R"(
-#version 330 core
-in vec2 vTexCoord;
+static const char *glyph_fragment_src = RIVT_GLSL_HEADER R"(in vec2 vTexCoord;
 in vec4 vColor;
 in float vType;
 in float vUnder;
@@ -108,9 +104,7 @@ static float srgb_luminance(float r, float g, float b) {
                           0.0722f * srgb_to_linear(b));
 }
 
-static const char *image_vertex_src = R"(
-#version 330 core
-layout(location = 0) in vec2 aPos;
+static const char *image_vertex_src = RIVT_GLSL_HEADER R"(layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoord;
 out vec2 vTexCoord;
 uniform mat4 uProjection;
@@ -120,9 +114,7 @@ void main() {
 }
 )";
 
-static const char *image_fragment_src = R"(
-#version 330 core
-in vec2 vTexCoord;
+static const char *image_fragment_src = RIVT_GLSL_HEADER R"(in vec2 vTexCoord;
 out vec4 FragColor;
 uniform sampler2D uImage;
 void main() {

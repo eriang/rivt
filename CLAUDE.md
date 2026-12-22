@@ -15,6 +15,15 @@ cmake --build build
 
 Debug builds automatically enable `-fsanitize=address -Og -ggdb`. Release builds use standard optimization.
 
+iOS client (prototype, simulator only; needs Xcode with an iOS simulator runtime):
+
+```bash
+ios/build.sh                 # build-ios/iphonesimulator/rivt.app
+ios/build.sh run --debug     # build, install and start it in the simulator
+```
+
+It shares everything except `main.cpp`, `pty.cpp` and the Cocoa backend: see `ios/README.md`.
+
 ## Test
 
 ```bash

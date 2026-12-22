@@ -123,6 +123,10 @@ void Window::adjust_tab_bar_height() {
     if (bar_h == m_last_bar_h) return;
     int delta = bar_h - m_last_bar_h;
     m_last_bar_h = bar_h;
+    if (m_platform->fixed_size()) {  // the bar takes its rows from the grid
+        push_remote_grid();
+        return;
+    }
     m_win_h += delta;
     dbg("window: tab bar %s (%d -> %d px), window now %dx%d",
         delta > 0 ? "appeared" : "disappeared", bar_h - delta, bar_h, m_win_w, m_win_h);
@@ -142,6 +146,14 @@ void Window::update_size_hints() {
 }
 
 void Window::resize_to_cells(int cols, int rows) {
+    if (m_platform->fixed_size()) {
+        // Another client changed the session's grid. Show it as it is
+        // (cut off or with a margin); asking for ours back right away
+        // would have two such clients fight. The next key or touch here
+        // does it (see claim_grid()).
+        m_needs_render = true;
+        return;
+    }
     const auto &m = m_renderer.metrics();
     int bar_h = tab_bar_height();
     m_win_w = cols * m.cell_width;
@@ -156,6 +168,11 @@ void Window::resize_to_cells(int cols, int rows) {
 }
 
 void Window::resize_font() {
+    if (m_platform->fixed_size()) {
+        m_renderer.set_font_size(m_config.font_size, m_platform->get_dpi_scale() * 96.0f);
+        handle_resize(m_win_w, m_win_h);
+        return;
+    }
     int cols, rows;
     m_renderer.compute_grid(m_win_w, m_win_h - m_last_bar_h - kBottomPad, cols, rows);
     m_renderer.set_font_size(m_config.font_size, m_platform->get_dpi_scale() * 96.0f);
@@ -453,9 +470,13 @@ bool Window::init_remote_quic(const std::string &display_name,
 
     const auto &m = m_renderer.metrics();
     m_tabs->set_cell_size(m.cell_width, m.cell_height);
-    m_win_w = m_config.initial_cols * m.cell_width;
-    m_win_h = m_config.initial_rows * m.cell_height + kBottomPad;
-    m_platform->resize_window(m_win_w, m_win_h);
+    if (m_platform->fixed_size()) {
+        m_platform->get_size(m_win_w, m_win_h);
+    } else {
+        m_win_w = m_config.initial_cols * m.cell_width;
+        m_win_h = m_config.initial_rows * m.cell_height + kBottomPad;
+        m_platform->resize_window(m_win_w, m_win_h);
+    }
     m_renderer.set_viewport(m_win_w, m_win_h);
 
     if (!attach_remote(display_name, candidates, peer_sig_id, rendezvous, session, fresh,
@@ -1088,15 +1109,23 @@ void Window::handle_resize(int w, int h) {
         m_tmux_controller->handle_resize(cols, rows, m.cell_width, m.cell_height, 0, bar_h);
     }
 
-    if (m_remote_controller && m_remote_controller->is_active()) {
-        int bar_h = m_last_bar_h;
-        int cols = m.cell_width > 0 ? w / m.cell_width : 80;
-        int rows = m.cell_height > 0 ? (h - bar_h - kBottomPad) / m.cell_height : 24;
-        m_remote_controller->handle_resize(cols, rows, m.cell_width, m.cell_height, 0, bar_h);
-    }
+    // Without a fixed size the connecting window adopts the session's grid.
+    if (m_remote_controller &&
+        (m_remote_controller->is_active() || m_platform->fixed_size()))
+        push_remote_grid();
 
     recompute();
     m_needs_render = true;
+}
+
+void Window::push_remote_grid() {
+    if (!m_remote_controller) return;
+    const auto &m = m_renderer.metrics();
+    int cols = m.cell_width > 0 ? m_win_w / m.cell_width : 80;
+    int rows = m.cell_height > 0 ? (m_win_h - m_last_bar_h - kBottomPad) / m.cell_height : 24;
+    if (cols < 2) cols = 2;  // rivtd's minimum
+    if (rows < 2) rows = 2;
+    m_remote_controller->handle_resize(cols, rows, m.cell_width, m.cell_height, 0, m_last_bar_h);
 }
 
 // Maximize the focused pane to the whole window, or put it back.
@@ -1183,6 +1212,7 @@ void Window::paste_image(Pane *target) {
 
 void Window::handle_key(const KeyEvent &raw_key) {
     if (!raw_key.pressed) return;
+    if (m_remote_controller && m_platform->fixed_size()) m_remote_controller->claim_grid();
 
     Pane *pane = m_tabs->focused_pane();
     if (!pane) return;
@@ -1451,6 +1481,8 @@ void Window::handle_key(const KeyEvent &raw_key) {
 }
 
 void Window::handle_mouse(const MouseEvent &mouse) {
+    if (mouse.pressed && m_remote_controller && m_platform->fixed_size())
+        m_remote_controller->claim_grid();
     Tab *tab = m_tabs->active_tab();
     if (!tab) return;
 

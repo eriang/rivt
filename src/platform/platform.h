@@ -26,6 +26,9 @@ public:
     virtual void set_title(const std::string &title) = 0;
     virtual void get_size(int &width, int &height) = 0;
     virtual void resize_window(int width, int height) = 0;
+    // The surface has a size of its own and resize_window() does nothing
+    // (iOS): the grid follows the screen, never the other way round.
+    virtual bool fixed_size() const { return false; }
     virtual void show_window() = 0;
     virtual void set_size_hints(int cell_w, int cell_h, int base_w, int base_h) = 0;
 

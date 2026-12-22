@@ -10,6 +10,7 @@
 
 #ifdef __APPLE__
 #include <CoreText/CoreText.h>
+#include <TargetConditionals.h>
 #include <cstdlib>
 #endif
 
@@ -138,6 +139,11 @@ bool GlyphAtlas::insert_glyph(Font &font, int font_index, uint32_t glyph_id, boo
 #ifdef __APPLE__
     if (!is_color && insert_glyph_ct(font, font_index, glyph_id, bold, entry))
         return true;
+#if TARGET_OS_IPHONE
+    // The iOS emoji font holds its bitmaps in a format FreeType can't read.
+    if (is_color && insert_color_glyph_ct(font, font_index, glyph_id, entry))
+        return true;
+#endif
 #endif
 
     FT_Error err = FT_Load_Glyph(face, glyph_id, load_flags);
@@ -367,6 +373,36 @@ bool GlyphAtlas::insert_glyph_ct(Font &font, int font_index, uint32_t glyph_id, 
     place(buf.data(), w, h, left, top, GlyphType::Mask, entry);
     return true;
 }
+
+#if TARGET_OS_IPHONE
+bool GlyphAtlas::insert_color_glyph_ct(Font &font, int font_index, uint32_t glyph_id,
+                                       GlyphEntry &entry) {
+    auto ct = (CTFontRef)ct_font(font, font_index);
+    if (!ct) return false;
+
+    CGGlyph g = (CGGlyph)glyph_id;
+    CGRect r = CTFontGetBoundingRectsForGlyphs(ct, kCTFontOrientationHorizontal, &g, nullptr, 1);
+    if (CGRectIsEmpty(r)) return false;
+    int left   = (int)std::floor(CGRectGetMinX(r));
+    int bottom = (int)std::floor(CGRectGetMinY(r));
+    int w = (int)std::ceil(CGRectGetMaxX(r)) - left;
+    int h = (int)std::ceil(CGRectGetMaxY(r)) - bottom;
+
+    // BGRA, as FreeType's colour bitmaps.
+    std::vector<uint8_t> buf((size_t)w * h * 4, 0);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(buf.data(), w, h, 8, (size_t)w * 4, cs,
+        (uint32_t)kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return false;
+    CGPoint pos = CGPointMake(-left, -bottom);
+    CTFontDrawGlyphs(ct, &g, &pos, 1, ctx);
+    CGContextRelease(ctx);
+
+    place(buf.data(), w, h, left, bottom + h, GlyphType::Color, entry);
+    return true;
+}
+#endif // TARGET_OS_IPHONE
 
 #endif // __APPLE__
 

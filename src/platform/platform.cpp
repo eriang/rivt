@@ -1,5 +1,10 @@
 #include "platform/platform.h"
 #ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include "platform/ios_backend.h"
+#elif defined(__APPLE__)
 #include "platform/cocoa_backend.h"
 #else
 #include "platform/x11_backend.h"
@@ -8,7 +13,9 @@
 namespace rivt {
 
 std::unique_ptr<Platform> Platform::create() {
-#ifdef __APPLE__
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    return std::make_unique<IosBackend>();
+#elif defined(__APPLE__)
     return std::make_unique<CocoaBackend>();
 #else
     return std::make_unique<X11Backend>();

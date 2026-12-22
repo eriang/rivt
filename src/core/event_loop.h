@@ -37,6 +37,10 @@ public:
     void request_quit() { m_quit = true; }
     bool should_quit() const { return m_quit; }
 
+    // The epoll/kqueue fd: readable when poll() has work. For hosts that
+    // own the main loop themselves (iOS).
+    int backend_fd() const { return m_backend_fd; }
+
     using TimerCallback = std::function<void()>;
     int add_timer(int interval_ms, TimerCallback cb, bool repeating = true);
     void remove_timer(int timer_id);

@@ -66,6 +66,9 @@ public:
     void handle_resize(int cols, int rows, int cell_w, int cell_h,
                        int content_x, int content_y);
 
+    // Ask the daemon for our grid again, if another client changed it.
+    void claim_grid() { maybe_send_resize(); }
+
     bool is_active() const { return m_active; }
     bool is_reconnecting() const { return m_reconnecting; }
     void detach();

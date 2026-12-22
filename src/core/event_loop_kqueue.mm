@@ -1,14 +1,21 @@
-// macOS EventLoop backend.
+// macOS and iOS EventLoop backend.
 //
 // Uses kqueue() for fd I/O and EVFILT_TIMER for timers. The kqueue fd is
 // registered as a CFFileDescriptor source on the main run loop so that
 // [NSApp nextEventMatchingMask:] wakes up on fd readiness as well as on
 // NSEvents. poll() drives one NSApp pump per call, which keeps the
 // portable while (!loop.should_quit()) loop in main.cpp unchanged.
+//
+// On iOS, UIApplicationMain owns the main loop: poll() never blocks there,
+// and ios/app.mm calls it from the display link and when backend_fd() is
+// readable.
 
 #include "core/event_loop.h"
 
+#include <TargetConditionals.h>
+#if !TARGET_OS_IPHONE
 #import <AppKit/AppKit.h>
+#endif
 #import <CoreFoundation/CoreFoundation.h>
 #include <sys/event.h>
 #include <sys/time.h>
@@ -22,6 +29,7 @@
 
 namespace rivt {
 
+#if !TARGET_OS_IPHONE
 namespace {
 
 // Per-EventLoop CF runloop bridge. Lifetime tied to EventLoop instance.
@@ -54,6 +62,7 @@ static void cf_kqueue_callback(CFFileDescriptorRef cffd,
 }
 
 } // namespace
+#endif // !TARGET_OS_IPHONE
 
 EventLoop::EventLoop() {
     m_backend_fd = kqueue();
@@ -62,6 +71,7 @@ EventLoop::EventLoop() {
     int flags = fcntl(m_backend_fd, F_GETFD);
     if (flags >= 0) fcntl(m_backend_fd, F_SETFD, flags | FD_CLOEXEC);
 
+#if !TARGET_OS_IPHONE
     CFBridge &b = bridge_for(this);
     CFFileDescriptorContext ctx{0, this, nullptr, nullptr, nullptr};
     b.cffd = CFFileDescriptorCreate(kCFAllocatorDefault, m_backend_fd,
@@ -74,9 +84,11 @@ EventLoop::EventLoop() {
             CFFileDescriptorEnableCallBacks(b.cffd, kCFFileDescriptorReadCallBack);
         }
     }
+#endif
 }
 
 EventLoop::~EventLoop() {
+#if !TARGET_OS_IPHONE
     CFBridge &b = bridge_for(this);
     if (b.src) {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), b.src, kCFRunLoopDefaultMode);
@@ -87,6 +99,7 @@ EventLoop::~EventLoop() {
         CFRelease(b.cffd);
     }
     bridge_remove(this);
+#endif
 
     for (auto &t : m_timers) {
         struct kevent ke;
@@ -193,6 +206,9 @@ bool EventLoop::poll(int timeout_ms) {
                 break;
         }
 
+#if TARGET_OS_IPHONE
+        (void)timeout_ms;
+#else
         if (NSApp != nil) {
             NSDate *until = (timeout_ms < 0)
                 ? [NSDate distantFuture]
@@ -227,6 +243,7 @@ bool EventLoop::poll(int timeout_ms) {
             }
             drain_kqueue(m_backend_fd, tsp, fd_lookup, timer_lookup, timer_remove);
         }
+#endif
     }
     return !m_quit;
 }

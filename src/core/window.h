@@ -126,6 +126,8 @@ private:
     void setup_callbacks();
     // Window shows a rivtd session: use the remote background.
     void apply_remote_theme();
+    // Send the grid that fits the window to rivtd.
+    void push_remote_grid();
     void recompute();
     void update_size_hints();
     void resize_font();

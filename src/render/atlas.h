@@ -44,6 +44,8 @@ private:
     // Core Text rasterization, same look as native macOS apps.
     // Returns false to fall back to FreeType.
     bool insert_glyph_ct(Font &font, int font_index, uint32_t glyph_id, bool bold, GlyphEntry &entry);
+    // iOS only: emoji through Core Text.
+    bool insert_color_glyph_ct(Font &font, int font_index, uint32_t glyph_id, GlyphEntry &entry);
     const void *ct_font(Font &font, int font_index);
     void release_ct_fonts();
 
