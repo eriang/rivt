@@ -14,6 +14,18 @@ ios/build.sh run              # build, install and start in the simulator
 ios/build.sh run --connect devbox --session work --debug
 ```
 
+On a real iPad or iPhone (iOS 17 or later, Developer Mode on, connected by
+cable the first time):
+
+```bash
+ios/build.sh device           # build, sign, install and start
+```
+
+This needs an Apple Development certificate: Xcode, Settings, Apple Accounts,
+Manage Certificates. A free Apple ID will do, but then the app stops starting
+after 7 days: run the command again. The first time, approve the developer on
+the device under Settings, General, VPN & Device Management.
+
 Everything lands in `build-ios/`. The scripts use `/Applications/Xcode.app`
 when `xcode-select` points at the command line tools.
 
@@ -30,6 +42,7 @@ device set like any other device.
 | `app.mm` | main loop, lifecycle, device and session lists, terminal screen, key bar |
 | `../src/platform/ios_backend.*` | `Platform` backend: OpenGL ES view, keyboard, touch |
 | `../src/pty/pty_none.cpp` | `Pty` that never spawns |
+| `signing/` | empty app that `build.sh device` uses to get a provisioning profile |
 | `build-deps.sh` | static OpenSSL, FreeType and HarfBuzz |
 
 - UIKit owns the main loop. A display link calls `EventLoop::poll()` and
@@ -50,7 +63,6 @@ keyboard the macOS Cmd shortcuts work.
 
 ## Not done yet
 
-- Real devices: needs a signing team, and `build-deps.sh iphoneos`.
 - No SSH agent to forward, no X11.
 - Marked text (Japanese, Chinese and similar input methods).
 - Scrolling has no momentum; Cmd-click on links does nothing.
