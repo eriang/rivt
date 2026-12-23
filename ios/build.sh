@@ -34,7 +34,11 @@ if ! xcrun simctl list devices booted | grep -q Booted; then
     }
     xcrun simctl boot "$udid"
 fi
-open -a "$(xcode-select -p 2>/dev/null | grep -q Xcode && xcode-select -p || echo "$DEVELOPER_DIR")/Applications/Simulator.app"
+# The window that shows the simulators: DeviceHub from Xcode 27 on.
+DEV=${DEVELOPER_DIR:-$(xcode-select -p)}
+for app in "$DEV/../Applications/DeviceHub.app" "$DEV/Applications/Simulator.app"; do
+    [ -d "$app" ] && { open "$app"; break; }
+done
 xcrun simctl bootstatus booted >/dev/null
 xcrun simctl install booted "$APP"
 xcrun simctl launch --terminate-running-process booted org.rivt.terminal "$@"
