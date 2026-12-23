@@ -7,6 +7,9 @@
 #include "net/membership.h"
 #include "net/rendezvous.h"
 #include "net/turn.h"
+#include "proto/frame.h"
+#include "proto/messages.h"
+#include "remote/remote_client.h"
 #include <arpa/inet.h>
 
 #include <cstdlib>
@@ -251,6 +254,65 @@ TEST(quic_trust_derived_from_membership_log) {
     cc->on_closed = [&](QuicEngine::Conn *) { c_closed = true; };
     pump_until(loop, [&] { return c_closed; }, 4000);
     ASSERT_TRUE(!c_up || c_closed);
+}
+
+// The session lists (picker, iOS app) close their client from its own
+// callback. That frees its receive buffers: nothing may touch them after.
+// Only an ASan build is sure to notice.
+TEST(remote_client_closed_from_callback) {
+    std::string da = tmpd("ca"), db = tmpd("cb");
+    auto a = Identity::load_or_create(da);
+    auto b = Identity::load_or_create(db);
+    std::string bundle_a = da + "/bundle.pem", bundle_b = db + "/bundle.pem";
+    append_file(bundle_a, b->cert_pem());
+    append_file(bundle_b, a->cert_pem());
+    setenv("RIVT_STATE_DIR", db.c_str(), 1);
+    setenv("RIVT_AUTHORIZED_CERTS", bundle_b.c_str(), 1);
+
+    EventLoop loop;
+    uint16_t port = 47836;
+    auto server = QuicEngine::listen(loop, port, *a, bundle_a);
+    ASSERT_TRUE(server != nullptr);
+    bool answered = false;
+    server->on_data = [&](QuicEngine::Conn *c, uint64_t, const uint8_t *, size_t) {
+        if (answered) return;
+        answered = true;
+        std::string out;
+        auto frame = [&](proto::MsgType type, const proto::Writer &w) {
+            uint8_t hdr[proto::FRAME_HEADER_SIZE];
+            proto::encode_frame_header(hdr, {(uint32_t)w.buf.size(), 0, (uint16_t)type});
+            out.append((const char *)hdr, sizeof hdr);
+            out.append((const char *)w.buf.data(), w.buf.size());
+        };
+        proto::Writer list;
+        list.u32(1);
+        list.u32(7);
+        list.str("main");
+        list.u32(2);
+        frame(proto::MsgType::SessionList, list);
+        frame(proto::MsgType::SessionList, list);  // must not be delivered
+        server->send(c, 0, out.data(), out.size());
+    };
+
+    RemoteClient client(loop);
+    int lists = 0;
+    std::string name;
+    client.on_session_list = [&](const std::vector<RemoteSessionInfo> &l) {
+        client.close();
+        lists++;
+        if (l.size() == 1) name = l[0].name;
+    };
+    RemoteEndpoint ep;
+    ep.candidates.push_back({"127.0.0.1", port, "direct"});
+    ASSERT_TRUE(client.connect(ep, false));
+    client.hello();
+    ASSERT_TRUE(pump_until(loop, [&] { return lists > 0; }));
+    pump_until(loop, [] { return false; }, 200);
+    ASSERT_EQ(lists, 1);
+    ASSERT_STR_EQ(name, "main");
+    ASSERT_FALSE(client.connected());
+    unsetenv("RIVT_STATE_DIR");
+    unsetenv("RIVT_AUTHORIZED_CERTS");
 }
 
 // Pairing or removing a device while the daemon runs: the listener has to

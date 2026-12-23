@@ -647,6 +647,9 @@ void RemoteClient::process_buffer(std::string &in, uint64_t quic_stream) {
                 on_pane_ack(h.channel, seq, echo_off);
             }
         }
+        // A callback may have closed us, which frees the QUIC buffers and
+        // `in` with them.
+        if (!connected()) return;
         in.erase(0, total);
     }
 }

@@ -435,6 +435,11 @@ add_executable(test_quic
     src/net/turn.cpp
     src/net/membership.cpp
     src/net/rendezvous.cpp
+    src/net/signaling.cpp
+    src/net/ws_client.cpp
+    src/net/x11.cpp
+    src/remote/remote_client.cpp
+    src/core/util.cpp
     $<IF:$<BOOL:${APPLE}>,src/core/event_loop_kqueue.mm,src/core/event_loop.cpp>
 )
 target_include_directories(test_quic PRIVATE src ${picoquic_SOURCE_DIR}/picoquic)
