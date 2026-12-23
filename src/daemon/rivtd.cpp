@@ -283,8 +283,8 @@ public:
                 // Re-sync the set periodically so newly-paired devices
                 // become trusted without a restart. Forked like publish():
                 // it's blocking HTTPS, and the daemon must never wait on
-                // the network — the child writes the bundle file, which
-                // QUIC re-reads from disk per handshake anyway.
+                // the network — the child writes the bundle file, and
+                // the QUIC listener notices the change.
                 m_loop.add_timer(60000, [this]() {
                     pid_t pid = fork();
                     if (pid != 0) return;
@@ -516,8 +516,8 @@ public:
 
     // Load the membership log (auto-init a single-device set if none),
     // reconcile with the rendezvous, and rewrite the QUIC trust bundle.
-    // Live QUIC verification re-reads the bundle per handshake via the
-    // TLS store, so a rewrite takes effect for new connections.
+    // The QUIC listener watches the bundle file, so a rewrite takes
+    // effect for new connections (QuicEngine::reload_bundle_if_changed).
     void sync_membership() {
         net::sync_membership(*m_identity, /*found_if_missing=*/true);
     }

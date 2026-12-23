@@ -13,6 +13,7 @@
 #include <netdb.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace rivt::net {
@@ -209,6 +210,7 @@ QuicEngine::~QuicEngine() {
     on_data = nullptr;
     if (m_stun_timer >= 0) m_loop.remove_timer(m_stun_timer);
     if (m_timer >= 0) m_loop.remove_timer(m_timer);
+    if (m_bundle_timer >= 0) m_loop.remove_timer(m_bundle_timer);
     if (m_fd >= 0) {
         m_loop.remove_fd(m_fd);
         ::close(m_fd);
@@ -216,8 +218,54 @@ QuicEngine::~QuicEngine() {
     if (m_quic) picoquic_free(m_quic);
 }
 
+static bool read_bundle(const std::string &path, std::string &out) {
+    FILE *f = fopen(path.c_str(), "re");
+    if (!f) return false;
+    out.clear();
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
+    bool ok = !ferror(f);
+    fclose(f);
+    return ok;
+}
+
+// The bundle is rewritten regularly with the same contents, so compare
+// those too. Unreadable: keep the current trust.
+void QuicEngine::reload_bundle_if_changed() {
+    struct stat st {};
+    if (stat(m_bundle_path.c_str(), &st) != 0) return;
+#ifdef __APPLE__
+    const struct timespec &mt = st.st_mtimespec;
+#else
+    const struct timespec &mt = st.st_mtim;
+#endif
+    int64_t mtime_ns = (int64_t)mt.tv_sec * 1000000000 + mt.tv_nsec;
+    if ((uint64_t)st.st_ino == m_bundle_ino && mtime_ns == m_bundle_mtime_ns) return;
+
+    std::string now;
+    if (!read_bundle(m_bundle_path, now)) return;
+    m_bundle_ino = (uint64_t)st.st_ino;
+    m_bundle_mtime_ns = mtime_ns;
+    if (now == m_bundle) return;
+
+    // Builds a new TLS context, with the trust store read from the file
+    // again. Open connections keep a reference to the old one.
+    if (picoquic_refresh_tls_certificate(m_quic, m_cert_path.c_str(), m_key_path.c_str()) != 0) {
+        rivt::logmsg("rivt: could not reload the authorized peers\n");
+        return;
+    }
+    m_bundle = std::move(now);
+    rivt::logmsg("rivt: authorized peers changed, reloaded\n");
+}
+
 bool QuicEngine::init(uint16_t bind_port, const Identity &id, const std::string &bundle,
                       bool server) {
+    m_bundle_path = bundle;
+    m_cert_path = id.cert_path();
+    m_key_path = id.key_path();
+    // Before picoquic reads it: a change in between is then seen as one.
+    read_bundle(bundle, m_bundle);
     m_quic = picoquic_create(64, id.cert_path().c_str(), id.key_path().c_str(),
                              bundle.c_str(), ALPN, engine_stream_cb, this, nullptr,
                              nullptr, nullptr, picoquic_current_time(), nullptr,
@@ -260,7 +308,9 @@ bool QuicEngine::init(uint16_t bind_port, const Identity &id, const std::string 
 
     m_loop.add_fd(m_fd, [this](uint32_t ev) { on_socket(ev); });
     m_timer = m_loop.add_timer(1000, [this]() { pump(); }, true);
-    (void)server;
+    // Not on m_timer: pump() re-arms that for picoquic's next deadline.
+    if (server)
+        m_bundle_timer = m_loop.add_timer(1000, [this]() { reload_bundle_if_changed(); }, true);
     return true;
 }
 

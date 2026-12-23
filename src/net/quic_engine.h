@@ -52,7 +52,9 @@ public:
     };
 
     // Mutual authentication in both modes: our cert/key from identity,
-    // peers validated against the authorized-certs bundle.
+    // peers validated against the authorized-certs bundle. A listener
+    // picks up changes to the bundle file within a second or so; they
+    // apply to new handshakes, open connections stay.
     static std::unique_ptr<QuicEngine> listen(EventLoop &loop, uint16_t port,
                                               const Identity &id,
                                               const std::string &authorized_bundle);
@@ -131,6 +133,7 @@ private:
     bool init(uint16_t bind_port, const Identity &id, const std::string &bundle,
               bool server);
     void mark_closed(Conn *c);
+    void reload_bundle_if_changed();
     void on_socket(uint32_t events);
     void pump();
     void pump_loop();
@@ -148,6 +151,14 @@ private:
     // nested prepare. Such pumps are deferred to the outermost caller.
     int m_in_stack = 0;
     bool m_repump = false;
+
+    // The trust bundle as last loaded. picoquic reads the file only when
+    // it builds a TLS context, so a listener has to watch it.
+    std::string m_bundle_path, m_cert_path, m_key_path;
+    std::string m_bundle;
+    uint64_t m_bundle_ino = 0;
+    int64_t m_bundle_mtime_ns = 0;
+    int m_bundle_timer = -1;
 
     bool m_cert_rejected = false;
     std::string m_label;  // "host:port" of an outbound target, for logs

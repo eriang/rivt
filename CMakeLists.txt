@@ -426,7 +426,7 @@ if(NOT APPLE)
 add_test(NAME daemon COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/test_daemon.py $<TARGET_FILE:rivtd>)
 endif()
 
-if(RIVT_QUIC AND NOT APPLE)
+if(RIVT_QUIC)
 add_executable(test_quic
     tests/test_quic.cpp
     src/net/identity.cpp
@@ -435,11 +435,14 @@ add_executable(test_quic
     src/net/turn.cpp
     src/net/membership.cpp
     src/net/rendezvous.cpp
-    src/core/event_loop.cpp
+    $<IF:$<BOOL:${APPLE}>,src/core/event_loop_kqueue.mm,src/core/event_loop.cpp>
 )
 target_include_directories(test_quic PRIVATE src ${picoquic_SOURCE_DIR}/picoquic)
 target_compile_options(test_quic PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(test_quic PRIVATE picoquic-core OpenSSL::Crypto)
+target_link_libraries(test_quic PRIVATE picoquic-core OpenSSL::SSL OpenSSL::Crypto)
+if(APPLE)
+    target_link_libraries(test_quic PRIVATE ${COCOA_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
+endif()
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_options(test_quic PRIVATE -Og -ggdb -fsanitize=address)
     target_link_options(test_quic PRIVATE -fsanitize=address)

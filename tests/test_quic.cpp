@@ -253,6 +253,74 @@ TEST(quic_trust_derived_from_membership_log) {
     ASSERT_TRUE(!c_up || c_closed);
 }
 
+// Pairing or removing a device while the daemon runs: the listener has to
+// follow the bundle file without a restart.
+TEST(quic_trust_follows_bundle_changes) {
+    std::string da = tmpd("ra"), db = tmpd("rb"), dc = tmpd("rc");
+    auto a = Identity::load_or_create(da);   // listener
+    auto b = Identity::load_or_create(db);   // member, removed later
+    auto c = Identity::load_or_create(dc);   // paired later
+    std::string bundle_a = da + "/bundle.pem", bundle_peer = db + "/bundle.pem";
+    append_file(bundle_peer, a->cert_pem());
+    auto trust = [&](const std::string &pem) {  // atomic, as write_bundle()
+        append_file(bundle_a + ".tmp", pem);
+        rename((bundle_a + ".tmp").c_str(), bundle_a.c_str());
+    };
+    trust(b->cert_pem());
+
+    EventLoop loop;
+    uint16_t port = 47835;
+    auto server = QuicEngine::listen(loop, port, *a, bundle_a);
+    ASSERT_TRUE(server != nullptr);
+    std::string got;
+    server->on_data = [&](QuicEngine::Conn *, uint64_t, const uint8_t *d, size_t n) {
+        got.append((const char *)d, n);
+    };
+    // Whether data gets through: the client side of a TLS 1.3 handshake
+    // completes before the server has checked the client.
+    auto accepted = [&](const Identity &id) {
+        got.clear();
+        auto cl = QuicEngine::connect(loop, "127.0.0.1", port, id, bundle_peer);
+        if (!cl) return false;
+        bool closed = false;
+        cl->on_closed = [&](QuicEngine::Conn *) { closed = true; };
+        cl->send(cl->client_conn(), 0, "x", 1);
+        pump_until(loop, [&] { return closed || !got.empty(); }, 4000);
+        return !got.empty();
+    };
+    auto settle = [&] { pump_until(loop, [] { return false; }, 2500); };
+
+    auto open = QuicEngine::connect(loop, "127.0.0.1", port, *b, bundle_peer);
+    ASSERT_TRUE(open != nullptr);
+    open->send(open->client_conn(), 0, "first", 5);
+    ASSERT_TRUE(pump_until(loop, [&] { return got == "first"; }));
+    ASSERT_FALSE(accepted(*c));
+
+    // C is paired.
+    trust(b->cert_pem() + c->cert_pem());
+    settle();
+    ASSERT_TRUE(accepted(*c));
+    ASSERT_TRUE(accepted(*b));
+
+    // B is removed: no new connections, the open one goes on.
+    trust(c->cert_pem());
+    settle();
+    ASSERT_FALSE(accepted(*b));
+    ASSERT_TRUE(accepted(*c));
+    got.clear();
+    open->send(open->client_conn(), 0, "still", 5);
+    ASSERT_TRUE(pump_until(loop, [&] { return got == "still"; }));
+
+    // A missing file changes nothing; an empty one trusts nobody.
+    unlink(bundle_a.c_str());
+    settle();
+    ASSERT_TRUE(accepted(*c));
+    trust("");
+    settle();
+    ASSERT_FALSE(accepted(*c));
+    ASSERT_FALSE(accepted(*b));
+}
+
 // Full relayed path through real Cloudflare TURN: the listener
 // allocates a relay and the client connects only to that public
 // relayed address (never a direct path). Proves TURN fallback works
