@@ -305,10 +305,30 @@ if(IOS)
     # OpenSSL has no system certificates to use on iOS.
     set(_ca "${RIVT_IOS_DEPS}/cacert.pem")
     target_sources(rivt PRIVATE "${_ca}")
-    # Checked in; regenerate from data/rivt.svg with ios/make-icons.sh.
-    file(GLOB _icons CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ios/icons/*.png")
-    target_sources(rivt PRIVATE ${_icons})
-    set_source_files_properties("${_ca}" ${_icons} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+    # The icon is checked in; regenerate from data/rivt.svg with ios/make-icons.sh.
+    set(_assets "${CMAKE_SOURCE_DIR}/ios/Assets.xcassets")
+    set(_icons "${CMAKE_BINARY_DIR}/icons/Assets.car"
+               "${CMAKE_BINARY_DIR}/icons/AppIcon60x60@2x.png"
+               "${CMAKE_BINARY_DIR}/icons/AppIcon76x76@2x~ipad.png")
+    set(_platform iphoneos)
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        set(_platform iphonesimulator)
+    endif()
+    add_custom_command(OUTPUT ${_icons}
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/icons"
+        COMMAND xcrun actool "${_assets}" --compile "${CMAKE_BINARY_DIR}/icons"
+                --app-icon AppIcon --platform ${_platform}
+                --minimum-deployment-target ${CMAKE_OSX_DEPLOYMENT_TARGET}
+                --target-device iphone --target-device ipad --warnings --errors
+                --output-partial-info-plist "${CMAKE_BINARY_DIR}/icons/partial.plist"
+        DEPENDS "${_assets}/Contents.json"
+                "${_assets}/AppIcon.appiconset/Contents.json"
+                "${_assets}/AppIcon.appiconset/icon.png"
+        COMMENT "Compiling the app icon" VERBATIM)
+    set(_privacy "${CMAKE_SOURCE_DIR}/ios/PrivacyInfo.xcprivacy")
+    target_sources(rivt PRIVATE ${_icons} "${_privacy}")
+    set_source_files_properties("${_ca}" ${_icons} "${_privacy}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources")
     set_target_properties(rivt PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ios/Info.plist.in"

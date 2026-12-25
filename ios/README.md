@@ -26,6 +26,22 @@ Manage Certificates. A free Apple ID will do, but then the app stops starting
 after 7 days: run the command again. The first time, approve the developer on
 the device under Settings, General, VPN & Device Management.
 
+### TestFlight
+
+Needs a paid Apple Developer account, and once: an app record in App Store
+Connect (Apps, +, New App) with the bundle id `org.rivt.terminal`.
+
+```bash
+ios/build.sh testflight              # build, sign and upload
+ios/build.sh testflight --no-upload  # only build-ios/testflight/rivt.ipa
+```
+
+Apple asks for each build whether it uses encryption. rivt has its own OpenSSL
+for TLS, QUIC and SSH signatures (standard algorithms). Info.plist leaves
+`ITSAppUsesNonExemptEncryption` out: the account's owner has to decide on that
+declaration. It is the same app as the one `device` installs, so each replaces
+the other.
+
 Everything lands in `build-ios/`. The scripts use `/Applications/Xcode.app`
 when `xcode-select` points at the command line tools.
 
@@ -45,7 +61,8 @@ device set like any other device.
 | `ssh_keys.*` | SSH keys: Keychain storage, Touch ID / Face ID, screens |
 | `simulator.entitlements` | gives the simulator build a Keychain |
 | `../src/net/ssh_agent.*` | key files and the SSH agent protocol |
-| `icons/`, `make-icons.sh` | app icon, drawn from `../data/rivt.svg` |
+| `PrivacyInfo.xcprivacy` | system APIs that Apple wants a reason for |
+| `Assets.xcassets`, `make-icons.sh` | app icon, drawn from `../data/rivt.svg` |
 | `signing/` | empty app that `build.sh device` uses to get a provisioning profile |
 | `build-deps.sh` | static OpenSSL, FreeType and HarfBuzz |
 
