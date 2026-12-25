@@ -16,7 +16,13 @@
 
 using namespace rivt::net;
 
-static NSString *const kService = @"org.rivt.ssh-key";
+// Two Keychain items per key. Finding a protected item asks for Touch ID,
+// even for its attributes only, so what the app needs before that is in an
+// item of its own.
+static NSString *const kService = @"org.rivt.ssh-key";           // private key, protected
+static NSString *const kInfoService = @"org.rivt.ssh-key.info";  // StoredKey
+// Set when no key is left without an info item (the first version had none).
+static NSString *const kInfoDone = @"SshKeyInfoDone";
 
 static NSString *ns(const std::string &s) {
     NSString *r = [[NSString alloc] initWithBytes:s.data() length:s.size()
@@ -66,9 +72,9 @@ static void tell(NSString *title, NSString *message) {
 // Keychain
 // =================================================================
 
-static NSMutableDictionary *item(const std::string &blob) {
+static NSMutableDictionary *item(const std::string &blob, NSString *service = kService) {
     return [@{(id)kSecClass: (id)kSecClassGenericPassword,
-              (id)kSecAttrService: kService,
+              (id)kSecAttrService: service,
               (id)kSecAttrAccount: ns(ssh_fingerprint(blob))} mutableCopy];
 }
 static NSData *info(const StoredKey &k) {
@@ -81,12 +87,22 @@ static SecAccessControlRef access_control() {
                                            kSecAccessControlUserPresence, nullptr);
 }
 
-static std::vector<StoredKey> load_list() {
+static OSStatus save_info(const StoredKey &k) {
+    NSMutableDictionary *q = item(k.blob, kInfoService);
+    q[(id)kSecAttrAccessible] = (id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+    q[(id)kSecAttrGeneric] = info(k);
+    return SecItemAdd((__bridge CFDictionaryRef)q, nullptr);
+}
+
+// With kService this needs an authenticated context.
+static std::vector<StoredKey> load_list(NSString *service = kInfoService, LAContext *context = nil) {
     std::vector<StoredKey> out;
     CFTypeRef found = nullptr;
-    OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)@{
-        (id)kSecClass: (id)kSecClassGenericPassword, (id)kSecAttrService: kService,
-        (id)kSecMatchLimit: (id)kSecMatchLimitAll, (id)kSecReturnAttributes: @YES}, &found);
+    NSMutableDictionary *q = [@{
+        (id)kSecClass: (id)kSecClassGenericPassword, (id)kSecAttrService: service,
+        (id)kSecMatchLimit: (id)kSecMatchLimitAll, (id)kSecReturnAttributes: @YES} mutableCopy];
+    if (context) q[(id)kSecUseAuthenticationContext] = context;
+    OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)q, &found);
     if (st != errSecSuccess) {
         if (st != errSecItemNotFound) rivt::dbg("ssh keys: list failed (%d)", (int)st);
         return out;
@@ -104,6 +120,16 @@ static std::vector<StoredKey> load_list() {
     return out;
 }
 
+// Are there protected items at all? Without asking the user.
+static bool have_protected() {
+    LAContext *c = [[LAContext alloc] init];
+    c.interactionNotAllowed = YES;
+    OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)@{
+        (id)kSecClass: (id)kSecClassGenericPassword, (id)kSecAttrService: kService,
+        (id)kSecReturnAttributes: @YES, (id)kSecUseAuthenticationContext: c}, nullptr);
+    return st != errSecItemNotFound;
+}
+
 static OSStatus save(const StoredKey &k, const SshPrivateKey &key) {
     std::string der = ssh_key_to_der(key);
     if (der.empty()) return errSecParam;
@@ -113,7 +139,11 @@ static OSStatus save(const StoredKey &k, const SshPrivateKey &key) {
     q[(id)kSecAttrGeneric] = info(k);
     q[(id)kSecValueData] = nsdata(der);
     memset(der.data(), 0, der.size());
-    return SecItemAdd((__bridge CFDictionaryRef)q, nullptr);
+    OSStatus st = SecItemAdd((__bridge CFDictionaryRef)q, nullptr);
+    if (st != errSecSuccess) return st;
+    st = save_info(k);
+    if (st != errSecSuccess) SecItemDelete((__bridge CFDictionaryRef)item(k.blob));
+    return st;
 }
 
 // May wait for the user: not on the main thread.
@@ -148,6 +178,7 @@ static SshPrivateKey load_key(const std::string &blob, LAContext *context) {
     std::unique_ptr<SshAgent> _agent;
     NSMutableArray<void (^)(void)> *_queue;      // one question at a time
     BOOL _busy, _started;
+    BOOL _infoMissing;                           // see kInfoDone
 }
 
 + (instancetype)shared {
@@ -186,6 +217,12 @@ static SshPrivateKey load_key(const std::string &blob, LAContext *context) {
 - (void)unlockAtStart {
     if (_started) return;
     _started = YES;
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (![d boolForKey:kInfoDone]) {
+        _infoMissing = have_protected();
+        if (!_infoMissing) [d setBool:YES forKey:kInfoDone];
+        else { [self enqueue:^{ [self unlock:^{ [self next]; }]; }]; return; }
+    }
     for (const StoredKey &k : _keys)
         if (!k.ask) { [self enqueue:^{ [self unlock:^{ [self next]; }]; }]; return; }
 }
@@ -238,6 +275,16 @@ static SshPrivateKey load_key(const std::string &blob, LAContext *context) {
 - (void)unlock:(void (^)(void))then {
     [self authenticate:@"Unlock your SSH keys" then:^(LAContext *context) {
         if (!context) { then(); return; }
+        if (self->_infoMissing) {
+            bool ok = true;
+            for (const StoredKey &k : load_list(kService, context)) {
+                OSStatus st = save_info(k);
+                ok &= st == errSecSuccess || st == errSecDuplicateItem;
+            }
+            self->_keys = load_list();
+            self->_infoMissing = !ok || self->_keys.empty();
+            [NSUserDefaults.standardUserDefaults setBool:!self->_infoMissing forKey:kInfoDone];
+        }
         std::vector<std::string> blobs;
         for (const StoredKey &k : self->_keys)
             if (!k.ask) blobs.push_back(k.blob);
@@ -301,6 +348,8 @@ static SshPrivateKey load_key(const std::string &blob, LAContext *context) {
 
 - (OSStatus)remove:(const std::string &)blob {
     OSStatus st = SecItemDelete((__bridge CFDictionaryRef)item(blob));
+    if (st == errSecSuccess || st == errSecItemNotFound)
+        st = SecItemDelete((__bridge CFDictionaryRef)item(blob, kInfoService));
     _open.erase(blob);
     _keys = load_list();
     return st;
@@ -311,7 +360,7 @@ static SshPrivateKey load_key(const std::string &blob, LAContext *context) {
     if (!k) return errSecItemNotFound;
     StoredKey changed = *k;
     changed.ask = ask;
-    OSStatus st = SecItemUpdate((__bridge CFDictionaryRef)item(blob),
+    OSStatus st = SecItemUpdate((__bridge CFDictionaryRef)item(blob, kInfoService),
                                 (__bridge CFDictionaryRef)@{(id)kSecAttrGeneric: info(changed)});
     if (ask && st == errSecSuccess) _open.erase(blob);
     _keys = load_list();

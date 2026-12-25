@@ -76,7 +76,8 @@ device.
   The passphrase is needed once.
 - Keys are in the Keychain, on this device only, behind Touch ID, Face ID or the
   passcode. They are unlocked once per app start, or for every use with *Ask
-  Every Time*.
+  Every Time*. The list of keys is in items of its own without that protection:
+  finding a protected item asks for Touch ID, which at start left a black screen.
 - `ssh-add -D` in a session locks the keys again, for all sessions. They are
   still listed, and the next use asks for Touch ID or Face ID.
 - The Keychain outlives the app: delete keys in rivt before removing it.
