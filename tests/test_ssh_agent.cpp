@@ -203,7 +203,14 @@ TEST(serves_openssh) {
     before = s.asked;
     ASSERT_TRUE(!s.run("ssh-add -T rounds.pub"));
     ASSERT_TRUE(s.asked == before);
-    ASSERT_TRUE(!s.run("ssh-add -D"));  // clients can't change the agent
+    // Clients can't change the agent, except for -D if the owner agrees.
+    ASSERT_TRUE(!s.run("ssh-add -D"));
+    int removed = 0;
+    s.agent.on_remove_all = [&] { removed++; s.keys.clear(); };
+    ASSERT_TRUE(s.run("ssh-add -D"));
+    ASSERT_TRUE(removed == 1);
+    ASSERT_TRUE(!s.run("ssh-add -l"));
+    ASSERT_TRUE(!s.run("ssh-add ed25519"));
 }
 
 TEST(rejects_bad_requests) {

@@ -76,6 +76,8 @@ device.
 - Keys are in the Keychain, on this device only, behind Touch ID, Face ID or the
   passcode. They are unlocked once per app start, or for every use with *Ask
   Every Time*.
+- `ssh-add -D` in a session locks the keys again, for all sessions. They are
+  still listed, and the next use asks for Touch ID or Face ID.
 - The Keychain outlives the app: delete keys in rivt before removing it.
 - iOS stops the app in the background, and the agent with it.
 - The simulator doesn't enforce the Keychain protection, and in iOS 27.3 it

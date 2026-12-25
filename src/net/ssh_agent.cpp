@@ -359,10 +359,12 @@ SshKeyStatus parse_pem(const std::string &text, const std::string &pass, SshPriv
 
 enum : uint8_t {
     AGENT_FAILURE = 5,
+    AGENT_SUCCESS = 6,
     AGENTC_REQUEST_IDENTITIES = 11,
     AGENT_IDENTITIES_ANSWER = 12,
     AGENTC_SIGN_REQUEST = 13,
     AGENT_SIGN_RESPONSE = 14,
+    AGENTC_REMOVE_ALL_IDENTITIES = 19,
 };
 constexpr uint32_t RSA_SHA2_256 = 2, RSA_SHA2_512 = 4;
 constexpr size_t kMaxMessage = 256 << 10;
@@ -588,6 +590,10 @@ void SshAgent::process(uint32_t id) {
                 reply(id, out);
                 process(id);
             });
+        } else if (type == AGENTC_REMOVE_ALL_IDENTITIES && on_remove_all) {
+            dbg("agent: remove all");
+            on_remove_all();
+            reply(id, std::string(1, (char)AGENT_SUCCESS));
         } else {
             reply(id, std::string(1, (char)AGENT_FAILURE));
         }

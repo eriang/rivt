@@ -174,6 +174,9 @@ static SshPrivateKey load_key(const std::string &blob, LAContext *context) {
     _agent->on_key = [self](const std::string &blob, SshAgent::KeyReply reply) {
         [self use:blob reply:reply];
     };
+    // ssh-add -D locks the keys: they stay in the Keychain and in the list,
+    // and the next use asks for Touch ID or Face ID again.
+    _agent->on_remove_all = [self] { self->_open.clear(); };
     rivt::RemoteClient::set_agent_connector([self] {
         // No keys: refuse, as without an agent, and ssh tries other ways.
         return self->_keys.empty() ? -1 : self->_agent->connect();
@@ -344,7 +347,7 @@ static SshPrivateKey load_key(const std::string &blob, LAContext *context) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     (void)t;
-    return s == 1 ? @"When off, the key is unlocked once each time rivt starts." : nil;
+    return s == 1 ? @"When off, the key is unlocked once each time rivt starts. To lock it again, run \u201cssh-add -D\u201d in a session." : nil;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {

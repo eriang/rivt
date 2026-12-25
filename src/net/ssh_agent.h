@@ -61,6 +61,8 @@ public:
     // Asked for every signature. Reply with the key, or with nullptr to
     // refuse. The reply may come later (on the loop's thread).
     std::function<void(const std::string &blob, KeyReply)> on_key;
+    // `ssh-add -D`. Refused when not set.
+    std::function<void()> on_remove_all;
 
     // A new connection to this agent: returns the client's end, or -1.
     int connect();
