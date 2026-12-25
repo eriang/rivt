@@ -305,7 +305,10 @@ if(IOS)
     # OpenSSL has no system certificates to use on iOS.
     set(_ca "${RIVT_IOS_DEPS}/cacert.pem")
     target_sources(rivt PRIVATE "${_ca}")
-    set_source_files_properties("${_ca}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+    # Checked in; regenerate from data/rivt.svg with ios/make-icons.sh.
+    file(GLOB _icons CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ios/icons/*.png")
+    target_sources(rivt PRIVATE ${_icons})
+    set_source_files_properties("${_ca}" ${_icons} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
     set_target_properties(rivt PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ios/Info.plist.in"

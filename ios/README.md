@@ -45,6 +45,7 @@ device set like any other device.
 | `ssh_keys.*` | SSH keys: Keychain storage, Touch ID / Face ID, screens |
 | `simulator.entitlements` | gives the simulator build a Keychain |
 | `../src/net/ssh_agent.*` | key files and the SSH agent protocol |
+| `icons/`, `make-icons.sh` | app icon, drawn from `../data/rivt.svg` |
 | `signing/` | empty app that `build.sh device` uses to get a provisioning profile |
 | `build-deps.sh` | static OpenSSL, FreeType and HarfBuzz |
 
