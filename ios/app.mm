@@ -8,6 +8,8 @@
 #import <UIKit/UIKit.h>
 #import <Network/Network.h>
 
+#import "ssh_keys.h"
+
 #include "core/config.h"
 #include "core/debug.h"
 #include "core/event_loop.h"
@@ -118,6 +120,7 @@ static dispatch_queue_t net_queue() {
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     _loop = std::make_unique<rivt::EventLoop>();
+    [RivtSshKeys.shared startWithLoop:_loop.get()];
     __weak RivtCore *weak = self;
     _loop->add_timer(600, [weak]() {
         RivtCore *me = weak;
@@ -683,7 +686,7 @@ static void ask(UIViewController *vc, NSString *title, NSString *message, NSStri
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { (void)t; return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
     (void)t;
-    return s == 0 ? (NSInteger)_roster.size() : 2;
+    return s == 0 ? (NSInteger)_roster.size() : 3;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
     (void)t;
@@ -709,8 +712,9 @@ static void ask(UIViewController *vc, NSString *title, NSString *message, NSStri
         c.imageProperties.maximumSize = CGSizeMake(12, 12);
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else {
-        c.text = p.row == 0 ? @"Connect to an Address\u2026" : @"Pair with a Code\u2026";
-        c.image = [UIImage systemImageNamed:p.row == 0 ? @"network" : @"link"];
+        c.text = @[@"Connect to an Address\u2026", @"Pair with a Code\u2026", @"SSH Keys"][(NSUInteger)p.row];
+        c.image = [UIImage systemImageNamed:@[@"network", @"link", @"key"][(NSUInteger)p.row]];
+        if (p.row == 2) cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
     cell.contentConfiguration = c;
     return cell;
@@ -719,6 +723,10 @@ static void ask(UIViewController *vc, NSString *title, NSString *message, NSStri
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p {
     [t deselectRowAtIndexPath:p animated:YES];
     if (p.section == 0) { [self show:_roster[(size_t)p.row].name]; return; }
+    if (p.row == 2) {
+        [self.navigationController pushViewController:[[RivtSshKeysController alloc] init] animated:YES];
+        return;
+    }
     __weak RivtDevicesController *weak = self;
     if (p.row == 0) {
         ask(self, @"Connect to an Address", @"The machine must already trust this device.",
@@ -801,6 +809,7 @@ static void ask(UIViewController *vc, NSString *title, NSString *message, NSStri
     t.fresh = !t.command.empty() && t.session.empty();
     [nav pushViewController:[[RivtTerminalController alloc] initWithTarget:t] animated:NO];
 }
+- (void)sceneDidBecomeActive:(UIScene *)scene { (void)scene; [RivtSshKeys.shared unlockAtStart]; }
 - (void)sceneWillEnterForeground:(UIScene *)scene { (void)scene; [RivtCore.shared setActive:YES]; }
 - (void)sceneDidEnterBackground:(UIScene *)scene { (void)scene; [RivtCore.shared setActive:NO]; }
 @end

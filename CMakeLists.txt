@@ -174,7 +174,9 @@ if(IOS)
     list(REMOVE_ITEM RIVT_SOURCES src/main.cpp src/pty/pty.cpp)
     list(APPEND RIVT_SOURCES
         ios/app.mm
+        ios/ssh_keys.mm
         src/core/event_loop_kqueue.mm
+        src/net/ssh_agent.cpp
         src/platform/ios_backend.mm
         src/pty/pty_none.cpp
     )
@@ -204,6 +206,7 @@ if(IOS)
     target_compile_definitions(rivt PRIVATE GLES_SILENCE_DEPRECATION)
     set_source_files_properties(
         ios/app.mm
+        ios/ssh_keys.mm
         src/core/event_loop_kqueue.mm
         src/platform/ios_backend.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc"
@@ -252,7 +255,10 @@ if(IOS)
         "-framework OpenGLES"
         "-framework CoreText"
         "-framework CoreGraphics"
+        "-framework LocalAuthentication"
         "-framework Network"
+        "-framework Security"
+        "-framework UniformTypeIdentifiers"
     )
 elseif(APPLE)
     target_link_libraries(rivt PRIVATE
@@ -307,6 +313,12 @@ if(IOS)
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     )
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        # The simulator reads entitlements from here instead of a signature.
+        # Without them the app has no Keychain.
+        target_link_options(rivt PRIVATE
+            "-Wl,-sectcreate,__TEXT,__entitlements,${CMAKE_SOURCE_DIR}/ios/simulator.entitlements")
+    endif()
     # The rest is desktop only: install rules, tests, rivtd.
     return()
 endif()
@@ -524,6 +536,23 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 add_test(NAME quic COMMAND test_quic)
 endif()
+
+add_executable(test_ssh_agent
+    tests/test_ssh_agent.cpp
+    src/net/ssh_agent.cpp
+    $<IF:$<BOOL:${APPLE}>,src/core/event_loop_kqueue.mm,src/core/event_loop.cpp>
+)
+target_include_directories(test_ssh_agent PRIVATE src)
+target_compile_options(test_ssh_agent PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(test_ssh_agent PRIVATE OpenSSL::Crypto)
+if(APPLE)
+    target_link_libraries(test_ssh_agent PRIVATE ${COCOA_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_options(test_ssh_agent PRIVATE -Og -ggdb -fsanitize=address)
+    target_link_options(test_ssh_agent PRIVATE -fsanitize=address)
+endif()
+add_test(NAME ssh_agent COMMAND test_ssh_agent)
 
 if(RIVT_QUIC AND NOT APPLE)
 add_executable(test_ws

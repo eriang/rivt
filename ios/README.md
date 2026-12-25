@@ -42,6 +42,9 @@ device set like any other device.
 | `app.mm` | main loop, lifecycle, device and session lists, terminal screen, key bar |
 | `../src/platform/ios_backend.*` | `Platform` backend: OpenGL ES view, keyboard, touch |
 | `../src/pty/pty_none.cpp` | `Pty` that never spawns |
+| `ssh_keys.*` | SSH keys: Keychain storage, Touch ID / Face ID, screens |
+| `simulator.entitlements` | gives the simulator build a Keychain |
+| `../src/net/ssh_agent.*` | key files and the SSH agent protocol |
 | `signing/` | empty app that `build.sh device` uses to get a provisioning profile |
 | `build-deps.sh` | static OpenSSL, FreeType and HarfBuzz |
 
@@ -61,9 +64,26 @@ Tap focuses a pane and opens the keyboard, drag scrolls, hold and drag selects
 keyboard lacks; *ctrl* and *alt* apply to the next key. With a hardware
 keyboard the macOS Cmd shortcuts work.
 
+## SSH keys
+
+Programs in a session (ssh, git) can use the keys under *SSH Keys*, like agent
+forwarding on the desktop. The app is its own agent: a forwarded connection
+goes to `SshAgent` instead of `SSH_AUTH_SOCK`, and only signatures leave the
+device.
+
+- Import from Files or the clipboard: RSA, Ed25519 and ECDSA, OpenSSH or PEM.
+  The passphrase is needed once.
+- Keys are in the Keychain, on this device only, behind Touch ID, Face ID or the
+  passcode. They are unlocked once per app start, or for every use with *Ask
+  Every Time*.
+- The Keychain outlives the app: delete keys in rivt before removing it.
+- iOS stops the app in the background, and the agent with it.
+- The simulator doesn't enforce the Keychain protection, and in iOS 27.3 it
+  can't show the paste question, so *Paste a Key* finds nothing there.
+
 ## Not done yet
 
-- No SSH agent to forward, no X11.
+- No X11.
 - Marked text (Japanese, Chinese and similar input methods).
 - Scrolling has no momentum; Cmd-click on links does nothing.
 - Emoji and other double-width characters get one cell, so neighbours overlap.

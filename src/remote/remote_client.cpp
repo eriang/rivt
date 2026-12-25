@@ -786,28 +786,37 @@ void RemoteClient::dispatch_control(uint16_t type, const uint8_t *data, size_t l
 
 // ---------------- SSH agent forwarding ----------------
 
-void RemoteClient::agent_open(uint32_t id) {
+std::function<int()> RemoteClient::s_agent_connector;
+
+static int connect_local_agent() {
     const char *sock = getenv("SSH_AUTH_SOCK");
     struct sockaddr_un addr {};
     addr.sun_family = AF_UNIX;
     if (!sock || !*sock || strlen(sock) >= sizeof(addr.sun_path)) {
-        dbg("agent: no local SSH_AUTH_SOCK — refusing stream %u", id);
-        agent_close(id, true);
-        return;
+        dbg("agent: no local SSH_AUTH_SOCK");
+        return -1;
     }
     strcpy(addr.sun_path, sock);
     int fd = net::socket_cloexec(AF_UNIX, SOCK_STREAM, 0, /*nonblock=*/true);
     if (fd < 0 || (::connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0 &&
                    errno != EINPROGRESS)) {
-        dbg("agent: cannot connect %s (errno %d) — refusing stream %u",
-            sock, errno, id);
+        dbg("agent: cannot connect %s (errno %d)", sock, errno);
         if (fd >= 0) ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+void RemoteClient::agent_open(uint32_t id) {
+    int fd = s_agent_connector ? s_agent_connector() : connect_local_agent();
+    if (fd < 0) {
+        dbg("agent: refusing stream %u", id);
         agent_close(id, true);
         return;
     }
     m_agent[id] = {fd, {}, 0, false};
     m_loop.add_fd(fd, [this, id](uint32_t ev) { agent_event(id, ev); });
-    dbg("agent: stream %u bridged to %s", id, sock);
+    dbg("agent: stream %u bridged", id);
 }
 
 void RemoteClient::agent_event(uint32_t id, uint32_t ev) {

@@ -106,6 +106,10 @@ public:
     // Process-wide; set before connecting.
     static void set_forward_x11(bool on) { s_forward_x11 = on; }
     static bool forward_x11() { return s_forward_x11; }
+
+    // Where forwarded SSH agent connections go: returns a connected,
+    // non-blocking socket or -1. Unset: the agent at SSH_AUTH_SOCK.
+    static void set_agent_connector(std::function<int()> f) { s_agent_connector = std::move(f); }
     // Capability bits from the daemon's HelloOk (proto::CAP_*).
     uint32_t daemon_caps() const { return m_daemon_caps; }
 
@@ -186,6 +190,7 @@ private:
     };
     std::unordered_map<uint16_t, FwdBridge> m_fwd;
     static bool s_forward_x11;
+    static std::function<int()> s_agent_connector;
     void handle_fwd(uint16_t ch, uint16_t type, const uint8_t *data, size_t len);
     void fwd_open(uint16_t ch, uint8_t kind);
     void fwd_event(uint16_t ch, uint32_t ev);

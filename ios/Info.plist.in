@@ -65,6 +65,8 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>rivt uses Face ID to unlock your SSH keys.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>rivt connects directly to your own machines when they are on the same network.</string>
 </dict>
