@@ -31,6 +31,11 @@ the device under Settings, General, VPN & Device Management.
 Needs a paid Apple Developer account, and once: an app record in App Store
 Connect (Apps, +, New App) with the bundle id `org.rivt.terminal`.
 
+If the account's name has accented letters, also add an *Apple Distribution*
+certificate in Xcode (Settings, Apple Accounts, Manage Certificates). Without
+one, Xcode signs in the cloud and Apple refuses the upload with "Invalid
+Signature": Xcode writes the name in another Unicode form than the certificate.
+
 ```bash
 ios/build.sh testflight              # build, sign and upload
 ios/build.sh testflight --no-upload  # only build-ios/testflight/rivt.ipa
